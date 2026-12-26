@@ -298,3 +298,9 @@ export function blocked(x, y, room = null, r = 5) {
   }
   return false
 }
+
+// Coordinates on the two desks. Interaction range extends onto the floor.
+export const phones = {
+  home: { x: 134, y: 51 },
+  lab: { x: 255, y: 137 },
+}

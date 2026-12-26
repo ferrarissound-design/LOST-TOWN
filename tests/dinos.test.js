@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { isDanger, spawnDinos, updateDinos } from '../src/dinos.js'
-import { blocked } from '../src/world.js'
+import { blocked, park } from '../src/world.js'
+import { strideTime } from '../src/omens.js'
 
 function scene(...types) {
   const animals = spawnDinos()
@@ -151,4 +152,146 @@ test('翼竜はバリケードを越えられるが、室内の住民は襲え�
   s.player.room = 'home'
   run(s, 5)
   assert.deepEqual(s.hits, [11])
+})
+
+test('草食恐竜は大型捕食者の足音を察知し、頭を向けてから逃走する', () => {
+  for (const type of ['trike', 'brachio']) {
+    const s = scene(type, 'rex')
+    const [herbivore, rex] = s.dinos
+    Object.assign(herbivore, { state: 'rest', face: -1 })
+    Object.assign(rex, { x: 887, tx: 662 })
+    s.player.hidden = true
+    run(s, 0.25)
+    assert.equal(herbivore.state, 'watch')
+    assert.equal(herbivore.face, 1)
+    assert.equal(herbivore.moving, false)
+    assert.equal(isDanger(herbivore), false)
+    run(s, 1)
+    assert.equal(herbivore.state, 'flee')
+    assert.equal(herbivore.face, -1)
+    assert.ok(herbivore.x < 690)
+  }
+})
+
+test('休眠中や捕食後に不在のティラノサウルスに反応しない', () => {
+  for (const other of [{ state: 'rest' }, { gone: 10 }]) {
+    const s = scene('brachio', 'rex')
+    Object.assign(s.dinos[1], other)
+    s.player.room = 'home'
+    run(s, 0.6)
+    assert.equal(s.dinos[0].state, 'wander')
+  }
+})
+
+test('発見直後に捕食者は一旦立ち止まる。旧セーブでも予備動作が働く', () => {
+  const s = scene('raptor')
+  const d = s.dinos[0]
+  delete d.brace
+  delete d.pursuit
+  run(s, 0.25)
+  assert.equal(d.state, 'chase')
+  assert.equal(d.x, 690)
+  assert.ok(d.brace > 0)
+  run(s, 0.25)
+  assert.equal(d.brace, 0)
+  assert.ok(d.x > 690)
+  assert.ok(d.pursuit > 0)
+})
+
+test('空き缶は至近距離で始まった噛みつきにも間に合う', () => {
+  const s = scene('rex')
+  const d = s.dinos[0]
+  s.player.x = 720
+  run(s, 0.65)
+  assert.equal(d.state, 'attack')
+  assert.ok(d.strike > 0)
+  s.noises.push({ x: 614, y: 719, kind: 'lure', r: 240, ttl: 5 })
+  run(s, 0.12)
+  assert.equal(d.state, 'investigate')
+  assert.equal(d.target, 'lure')
+  assert.equal(d.alert, 0)
+  assert.equal(d.strike, 0)
+  assert.ok(d.x < 690)
+  assert.equal(isDanger(d), false)
+  assert.deepEqual(s.hits, [])
+})
+
+test('自宅の保護中は未発見状態を維持し、保護圏へ逃げ込むと攻撃も回避できる', () => {
+  const s = scene('rex')
+  const d = s.dinos[0]
+  s.player.x = 720
+  s.sheltered = true
+  run(s, 0.4)
+  assert.equal(d.alert, 0)
+  s.sheltered = false
+  run(s, 0.25)
+  assert.equal(d.state, 'attack')
+  s.sheltered = true
+  run(s, 1)
+  assert.deepEqual(s.hits, [])
+})
+
+test('攻撃方向を固定し、背後に回避可能。命中時のみ原因と威力を通知する', () => {
+  for (const dodge of [true, false]) {
+    const s = scene('rex')
+    const hits = []
+    s.player.x = 720
+    run(s, 0.3)
+    if (dodge) s.player.x = 665
+    for (let i = 0; i < 30; i++) updateDinos(s, 1 / 60, (...args) => hits.push(args))
+    assert.deepEqual(hits, dodge ? [] : [[46, 'rex']])
+  }
+})
+
+test('長く振り切れないときも捕食者が息を整える間に距離を取れる', () => {
+  const s = scene('raptor')
+  const d = s.dinos[0]
+  for (let i = 0; i < 330; i++) {
+    s.player.x = d.x + 80
+    run(s, 1 / 60)
+  }
+  assert.equal(d.state, 'search')
+  assert.equal(d.alert, 0)
+  assert.ok(d.recovery > 0)
+  const last = d.x
+  run(s, 0.5)
+  assert.equal(d.x, last)
+})
+
+test('校内放送の陽動音は画面外でも空き缶より遠くの恐竜を引きつける', () => {
+  const s = scene('rex')
+  s.player.room = 'school'
+  const d = s.dinos[0]
+  Object.assign(d, { x: park.x - 360, y: 719, state: 'rest' })
+  s.noises.push({ ...park, kind: 'lure', r: 240, ttl: 5 })
+  run(s, 0.35)
+  assert.equal(d.state, 'rest')
+  s.noises.push({ ...park, kind: 'lure', r: 480, ttl: 18 })
+  run(s, 1)
+  assert.equal(d.state, 'investigate')
+  assert.equal(d.target, 'lure')
+  assert.equal(d.tx, park.x)
+  assert.equal(d.ty, park.y)
+  assert.equal(d.moving, true)
+})
+
+test('ティラノサウルスの手前の脚が、地響きの周期と同時に着地する', () => {
+  for (const chase of [false, true]) {
+    const s = scene('rex')
+    const d = s.dinos[0]
+    d.think = 1
+    if (chase) Object.assign(d, { state: 'chase', target: 'player' })
+    s.time = 4 * strideTime(d)
+    updateDinos(s, 1 / 60, () => {})
+    assert.ok(Math.abs(d.anim - Math.PI / 2) < 1e-6)
+  }
+})
+
+test('翼竜は急降下した後その場で連撃せず、獲物を通り過ぎて上昇する', () => {
+  const s = scene('ptera')
+  s.player.x = 708
+  run(s, 2)
+  assert.deepEqual(s.hits, [11])
+  assert.ok(s.dinos[0].x > s.player.x + 48)
+  assert.equal(s.dinos[0].strike, 0)
 })

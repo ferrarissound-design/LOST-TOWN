@@ -224,3 +224,82 @@ export function barricade(c, b) {
   }
   c.restore()
 }
+
+// The corded intercom uses a red handset. At home the tape deck is visible.
+export function telephone(c, point, lab, lit) {
+  const { x, y } = point
+  const colors = {
+    '#': '#091928',
+    d: '#5a6677',
+    b: '#78878a',
+    k: '#bbbbb2',
+    l: '#fffceb',
+    h: lab ? '#aa3835' : '#dfdace',
+    f: lab ? '#ff7864' : '#fffde4',
+    r: lit ? '#ff502d' : '#632523',
+    g: '#7fd8ae',
+  }
+  blit(
+    c,
+    [
+      '  #################  ',
+      ' #hffhh###########d# ',
+      ' #ffhhh#kkkkkkkkkkd# ',
+      ' #ffhhh#k########kd# ',
+      ' #hhhhh#k#gggg#rrkd# ',
+      ' ##hhd##k########kd# ',
+      '  #fhd#bkkkkkkkkkkd# ',
+      '  #fhd#bkddkddkddkd# ',
+      '  #fhd#bkkkkkkkkkkd# ',
+      ' ##hhd#bkddkddkddkd# ',
+      ' #fhhhh#kkkkkkkkkkd# ',
+      ' #ffhhh#kddkddkddkd# ',
+      ' #hhhhh#kkkkkkkkkkd# ',
+      ' ##ddd##bbbbbbbbbbd# ',
+      '  #################  ',
+    ],
+    colors,
+    x - 10,
+    y - 28,
+  )
+  if (!lab)
+    blit(
+      c,
+      [
+        ' ######### ',
+        '#kkkkkkkkk#',
+        '#k#######k#',
+        '#k#l###l#k#',
+        '#k#######k#',
+        '#kkkkkkkkk#',
+        '#krrkdkkdk#',
+        '#bbbbbbbbb#',
+        ' ######### ',
+      ],
+      colors,
+      x - 19,
+      y - 23,
+    )
+  blit(
+    c,
+    ['#      ##', '##    #  ', '  #   #  ', ' #   #   ', '  # #    ', '   #     '],
+    colors,
+    x - 6,
+    y - 14,
+  )
+}
+
+export function emptyCan(c, x, y, spin) {
+  if (!spin) shadow(c, x, y, 4, 1)
+  c.save()
+  c.translate(x, y)
+  if (spin) c.rotate(spin)
+  blit(
+    c,
+    [' ####### ', '#lhaaahl#', '#lhllahl#', '#lhaadhl#', ' ####### '],
+    { '#': '#182236', a: '#dd4424', h: '#e9bd7e', d: '#6a272d', l: '#fff8c7' },
+    -4,
+    -5,
+  )
+  c.restore()
+}

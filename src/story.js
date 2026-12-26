@@ -1,4 +1,6 @@
-import { park, forest, rooms } from './world.js'
+import { remaining, minutes, clock } from './loop.js'
+import { names } from './dinos.js'
+import { park, forest, rooms, phones } from './world.js'
 import { building, sound, toast } from './survival.js'
 import { rescue } from './residents.js'
 
@@ -43,6 +45,35 @@ export const endings = {
 
 export function finish(s, id) {
   s.ending = { ...endings[id], id }
+  if (id === 'failure') {
+    const attacker = names[s.fatalAttack]
+    const cause =
+      s.player.hp > 0
+        ? '時空崩壊'
+        : attacker
+          ? attacker + 'の襲撃'
+          : s.player.hunger <= 0
+            ? '飢餓'
+            : '力尽きた'
+    s.ending.report =
+      '第' + s.memory.loop + '周　' + minutes(clock(s)) + '　生存 ' + minutes(s.time) + '　' + cause
+    if (attacker) {
+      s.ending.text =
+        '雨の向こうで、二度、地面が鳴った。最後に見えたのは、落とした懐中電灯が照らす自分の靴だった。'
+      s.ending.advice =
+        s.fatalAttack === 'ptera'
+          ? '翼竜は塀を越える。次は近くの建物に飛び込もう。'
+          : s.fatalAttack === 'trike'
+            ? '車の音と近くの足音で興奮する。次は屈んで通り過ぎよう。'
+            : '空き缶を逃げる方向と逆に投げ、茂みや建物に隠れよう。'
+    } else if (s.player.hp <= 0) {
+      s.ending.text = '最後の一歩が出ない。遠くで、無人のコンビニの扉が開く音がした。'
+      s.ending.advice = '持ち物からおにぎりを食べよう。自宅とコンビニで補充できる。'
+    } else s.ending.advice = '転移から一日が過ぎた。集めた波形は、次の周回にも残る。'
+  }
+  if (id === 'true' && s.memory.records.feedback)
+    s.ending.text += '　帰宅して留守電の再生を押した。初めて、何も入っていなかった。'
+
   s.dialog = null
   if (!s.memory.endings.includes(id)) s.memory.endings.push(id)
   sound(s, 'end')
@@ -83,6 +114,10 @@ export function scan(s, point) {
         ? '　学校から逆相信号を送れる。'
         : '　記録を持って時間を巻き戻せば、転移前の学校に信号を送れる。'
   }
+  if (!s.memory.pendingCall && s.memory.records.park && s.memory.records.lab) {
+    if (point.id === 'lab') text += '　右の机で内線電話のランプが明滅している。'
+    if (point.id === 'park') text += '　拡声器から、研究棟の内線017を呼び出す音がした。'
+  }
   dialog(s, point.name + '　' + s.anomalies.filter((a) => a.scanned).length + ' / 3', text, choices)
 }
 
@@ -97,6 +132,7 @@ export function school(s) {
   if (s.signalReady) choices.push({ label: '転移前に逆相信号を送る', action: 'end:true' })
   if (known.length) choices.push({ label: '避難放送を流す（' + known.length + '人）', action: 'broadcast' })
   if (count) choices.push({ label: '帰還を断念し、ここで暮らす', action: 'end:stay' })
+  if (!s.speakerUsed) choices.push({ label: '出席を取る声を聞く', action: 'speaker:listen' })
   const text =
     '避難者 ' +
     count +
@@ -118,8 +154,10 @@ export function broadcast(s) {
 
 // Keep guidance tied to the world point so the HUD, map, and objective agree.
 function guidance(s) {
-  const remaining = s.anomalies.find((a) => !a.scanned)
-  if (remaining) return [remaining, remaining.name + 'の時空異常を調べる']
+  if (s.memory.pendingCall?.loop < s.memory.loop)
+    return [{ ...phones.home, room: 'home' }, '自宅の新しい留守電を聞く']
+  const next = s.anomalies.find((a) => !a.scanned)
+  if (next) return [next, next.name + 'の時空異常を調べる']
   const tech = s.npcs.find((n) => n.id === 'tech')
   if (!s.memory.records.tech) return [tech, '音響技師の環を捜す']
   if (s.signalReady) return [terminal, '学校の放送室で転移を阻止する']
@@ -127,7 +165,7 @@ function guidance(s) {
 }
 
 export function objective(s) {
-  if (s.time >= 660) return '崩壊まで ' + Math.ceil(720 - s.time) + '秒　帰還を急げ'
+  if (remaining(s) <= 60) return '崩壊まで ' + remaining(s) + '秒　帰還を急げ'
   if (s.player.hidden) return '身を隠している'
   return guidance(s)[1]
 }
@@ -141,10 +179,6 @@ export function target(s) {
 
 // Physical items reset on rewind. Transcribed voices remain in the notebook.
 const notes = {
-  home: [
-    '留守番電話　再生 01',
-    '「起きてる？　公園のスピーカー、また鳴ってる。今度はね、あんたの声で、早く逃げろって……」録音日時は明日の夜だ。',
-  ],
   police: [
     '三枝中央　無線記録',
     '「二班、車のエンジンを切れ。交差点の大型個体が音を追っている。降りて茂みに入れ。動くな」その先は砂嵐。',

@@ -23,9 +23,9 @@ test('tab and home screen icons decode at their advertised sizes', async ({ page
   const response = await page.request.get(manifest)
   expect(response.ok()).toBe(true)
   const { icons } = await response.json()
-  const links = await page.locator('link[rel="icon"], link[rel="apple-touch-icon"]').evaluateAll((nodes) =>
-    nodes.map((link) => ({ src: link.href, sizes: link.sizes.value, rel: link.rel })),
-  )
+  const links = await page
+    .locator('link[rel="icon"], link[rel="apple-touch-icon"]')
+    .evaluateAll((nodes) => nodes.map((link) => ({ src: link.href, sizes: link.sizes.value, rel: link.rel })))
   expect(links.map((link) => link.rel)).toEqual(expect.arrayContaining(['icon', 'apple-touch-icon']))
   expect(icons.length).toBeGreaterThan(0)
   for (const { src, sizes } of [...links, ...icons]) {
@@ -126,14 +126,15 @@ test.describe('touch', () => {
     const stick = await center('#stick')
     const dash = await center('#dash')
     await send('touchStart', [stick, dash])
-    await send('touchMove', [{ x: stick.x + 38, y: stick.y }, dash])
-    await expect
-      .poll(() => page.locator('#stamina').evaluate((e) => parseInt(e.style.width)))
-      .toBeLessThan(99)
+    await send('touchMove', [{ x: stick.x, y: stick.y + 38 }, dash])
+    // Hold long enough to cover an entire road, without repeating touchMove.
+    await page.waitForFunction(() => parseInt(document.querySelector('#stamina').style.width) < 92, null, {
+      timeout: 5000,
+    })
     await send('touchEnd', [])
     await tap('pause')
     await tap('save')
-    expect((await saved(page)).player.x).toBeGreaterThan(395)
+    expect((await saved(page)).player.y).toBeGreaterThan(715)
     await page.setViewportSize({ width: 844, height: 390 })
     await tap('back')
     await tap('map')
@@ -158,8 +159,8 @@ test('accelerated full day, drawing a travelling camera every simulated second',
     act(s, 'interact')
     const idle = { x: 0, y: 0 }
     const start = performance.now()
-    for (let second = 0; second < 721 && !s.ending; second++) {
-      if (second === 330) act(s, 'use:food')
+    for (let second = 0; second < 1801 && !s.ending; second++) {
+      if (second === 825) act(s, 'use:food')
       for (let j = 0; j < 60; j++) step(s, idle, 1 / 60)
       const point = buildings[second % buildings.length]
       render(c, { ...s, player: { ...s.player, x: point.x, y: point.y, room: null } })
@@ -177,7 +178,7 @@ test('accelerated full day, drawing a travelling camera every simulated second',
     }
   })
   console.log('Full-day simulation', report)
-  expect(report.seconds).toBeGreaterThanOrEqual(720)
+  expect(report.seconds).toBeGreaterThanOrEqual(1800)
   expect(report.ending).toBe('failure')
   expect(report.bytes).toBeLessThan(100000)
 })
@@ -195,4 +196,94 @@ test('blocked storage leaves play and return-to-title available', async ({ page 
   await click(page, 'return')
   await click(page, 'discard')
   await expect(page.locator('#title')).toBeVisible()
+})
+
+test('call the previous night, rewind, reload and walk to the answering machine', async ({ page }) => {
+  const s = createGame({ loop: 1, records: { park: 'p', lab: 'l' } })
+  Object.assign(s.player, { room: 'lab', x: 255, y: 149 })
+  await page.evaluate((s) => localStorage.setItem('lost-town:v1save', JSON.stringify(s)), s)
+  await page.reload()
+  await click(page, 'load')
+  await page.keyboard.press('e')
+  await click(page, 'call:warning')
+  await expect(page.locator('#panel')).toContainText('今は学校へ行くな')
+  await click(page, 'close')
+  await click(page, 'pause')
+  await click(page, 'settings')
+  await click(page, 'duration')
+  await expect(page.locator('#panel')).toContainText('12分')
+  await click(page, 'back')
+  await expect(page.locator('#panel h2')).toContainText(/残り (29|30):/)
+  await click(page, 'rewind')
+  await click(page, 'confirm')
+  expect((await saved(page)).duration).toBe(720)
+  await page.reload()
+  await click(page, 'load')
+  await expect(page.locator('#goal')).toContainText('新しい留守電')
+  await page.keyboard.press('e')
+  await page.keyboard.down('w')
+  await expect(page.locator('#prompt')).toContainText('留守番電話')
+  await page.keyboard.up('w')
+  await page.keyboard.press('e')
+  await expect(page.locator('#panel')).toContainText('新着')
+  await click(page, 'close')
+  await expect(page.locator('#goal')).toContainText('東の森')
+  expect((await saved(page)).memory.records.feedback).toContain('公園')
+  await page.keyboard.down('s')
+  await expect(page.locator('#clock')).toContainText('三枝市')
+  await page.keyboard.up('s')
+})
+
+test('Web Audio plays the decoded deck, has signal and mutes, and mixer settings survive reload', async ({
+  page,
+}) => {
+  await page.evaluate(() => {
+    // Tap the real output mix and observe the deck buffer without replacing playback.
+    const connect = AudioNode.prototype.connect
+    AudioNode.prototype.connect = function (destination, ...args) {
+      if (destination === this.context.destination) {
+        window.mix = this.context.createAnalyser()
+        connect.call(this, window.mix)
+      }
+      if (this instanceof AudioBufferSourceNode && this.buffer?.duration > 5) window.deck = this
+      return connect.call(this, destination, ...args)
+    }
+  })
+  const response = page.waitForResponse((r) => r.url().endsWith('/assets/deck.mp3'))
+  await click(page, 'new')
+  expect((await response).ok()).toBe(true)
+  await page.waitForFunction(() => window.deck?.context.state === 'running')
+  const peak = () =>
+    page.evaluate(() => {
+      const wave = new Float32Array(window.mix.fftSize)
+      window.mix.getFloatTimeDomainData(wave)
+      return Math.max(...wave.map(Math.abs))
+    })
+  await expect.poll(peak).toBeGreaterThan(0.001)
+  await click(page, 'begin')
+  await click(page, 'pause')
+  await click(page, 'settings')
+  await click(page, 'sound')
+  await expect.poll(peak).toBe(0)
+  for (const field of ['effects', 'environment']) {
+    const input = page.locator('input[data-volume="' + field + '"]')
+    await input.focus()
+    await input.press('Home')
+    await input.press('ArrowRight')
+    await expect(input).toHaveValue('1')
+  }
+  await page.reload()
+  await click(page, 'settings')
+  await expect(page.locator('#panel [data-action="sound"]')).toContainText('オフ')
+  await expect(page.locator('output')).toHaveText(['1%', '1%'])
+})
+
+test('END 04 shows the collapse time and survival duration', async ({ page }) => {
+  const s = createGame()
+  s.time = s.duration - 0.2
+  await page.evaluate((s) => localStorage.setItem('lost-town:v1save', JSON.stringify(s)), s)
+  await page.reload()
+  await click(page, 'load')
+  await expect(page.locator('#story .result')).toContainText(/22:17.*30:00.*時空崩壊/)
+  await expect(page.locator('#story .advice')).toContainText('次の周回')
 })

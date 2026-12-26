@@ -249,43 +249,44 @@ test('five endings require their respective decisions and persist across restart
 
 // Walk the same simulation used in the browser. No coordinate edits, direct
 // mutations of progress, skipped time, or disabled threats on this route.
-function followGuidance(s) {
+function followGuidance(s, hz) {
   const goal = target(s)
   const route = s.player.room ? [goal] : pathTo(s.player, goal.x, goal.y).reverse()
   assert.ok(route.length > 0)
   for (const point of route) {
-    for (let i = 0; i < 600 && distance(point, s.player) > 1.1; i++) {
-      step(s, { x: point.x - s.player.x, y: point.y - s.player.y }, 1 / 30)
+    for (let i = 0; i < 20 * hz && distance(point, s.player) > 1.1; i++) {
+      step(s, { x: point.x - s.player.x, y: point.y - s.player.y }, 1 / hz)
     }
     assert.ok(distance(point, s.player) <= 1.1)
   }
   interact(s)
 }
 
-test('normal movement from home to the true ending through a complete rewind', () => {
-  const s = createGame()
-  followGuidance(s) // park
-  choose(s, 'close')
-  followGuidance(s) // forest
-  choose(s, 'close')
-  followGuidance(s) // enter lab
-  followGuidance(s) // receiver
-  choose(s, 'close')
-  followGuidance(s) // exit lab
-  for (let i = 0; i < 4 && !s.dialog; i++) followGuidance(s) // locate engineer
-  choose(s, 'save:tech')
-  assert.match(objective(s), /巻き戻す/)
-  act(s, 'rewind')
-  choose(s, 'confirm')
-  followGuidance(s) // school
-  followGuidance(s) // PA
-  choose(s, 'end:true')
-  assert.equal(s.ending.id, 'true')
-  assert.equal(s.memory.loop, 2)
-})
+for (const hz of [30, 60])
+  test('normal movement from home to the true ending through a complete rewind at ' + hz + ' Hz', () => {
+    const s = createGame()
+    followGuidance(s, hz) // park
+    choose(s, 'close')
+    followGuidance(s, hz) // forest
+    choose(s, 'close')
+    followGuidance(s, hz) // enter lab
+    followGuidance(s, hz) // receiver
+    choose(s, 'close')
+    followGuidance(s, hz) // exit lab
+    for (let i = 0; i < 4 && !s.dialog; i++) followGuidance(s, hz) // locate engineer
+    choose(s, 'save:tech')
+    assert.match(objective(s), /巻き戻す/)
+    act(s, 'rewind')
+    choose(s, 'confirm')
+    followGuidance(s, hz) // school
+    followGuidance(s, hz) // PA
+    choose(s, 'end:true')
+    assert.equal(s.ending.id, 'true')
+    assert.equal(s.memory.loop, 2)
+  })
 
 test('full 12-minute cycle keeps simulation data bounded and ends in collapse', (t) => {
-  const s = createGame()
+  const s = createGame(null, 720)
   assert.equal(clock(s), 22 * 60 + 17)
   interact(s)
   assert.equal(s.player.room, 'home')

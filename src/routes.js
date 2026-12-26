@@ -12,7 +12,8 @@ function walkable(i) {
   if (i < 0 || i >= size) return false
   if (!terrain[i]) {
     const { x, y } = coords(i)
-    terrain[i] = blocked(x, y) ? 1 : 2
+    // One extra pixel of clearance prevents tangential collisions at grid corners.
+    terrain[i] = blocked(x, y, null, 6) ? 1 : 2
   }
   return terrain[i] === 2
 }

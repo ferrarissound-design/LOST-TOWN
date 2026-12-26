@@ -1,5 +1,6 @@
 import { W, H, blocked } from './world.js'
 import { distance, move } from './survival.js'
+import { strideTime } from './omens.js'
 
 export const names = {
   rex: 'ティラノサウルス',
@@ -70,6 +71,8 @@ export function spawnDinos() {
         moving: false,
         anim: id,
         strike: 0,
+        brace: 0,
+        pursuit: 0,
         vx: face,
         vy: 0,
         tx: start.x + face * 55,
@@ -93,6 +96,8 @@ export function isDanger(d) {
     !d.gone &&
     d.type !== 'brachio' &&
     (d.type !== 'trike' || d.anger > 0) &&
+    d.target !== 'lure' &&
+    d.state !== 'watch' &&
     d.state !== 'rest' &&
     d.state !== 'flee'
   )
@@ -115,6 +120,10 @@ function sees(d, p, dist) {
 }
 
 function plan(d, state, x, y, seconds, target = null) {
+  if (state !== 'chase') {
+    d.brace = 0
+    d.pursuit = 0
+  }
   d.state = state
   d.tx = clamp(x, 18, W - 18)
   d.ty = clamp(y, 18, H - 18)
@@ -124,7 +133,27 @@ function plan(d, state, x, y, seconds, target = null) {
 
 function scatter(d, p) {
   const a = Math.atan2(d.y - p.y, d.x - p.x) + roll(d) * 0.6 - 0.3
+  d.alert = 0
   plan(d, 'flee', d.x + Math.cos(a) * 146, d.y + Math.sin(a) * 146, 2)
+}
+
+// Heavy footsteps carry farther than sight. A startled grazer first raises
+// its head toward the sound, then bolts if the tyrannosaur is still nearby.
+function herdWarning(d, rex, dist) {
+  d.anger = 0
+  d.alert = 0
+  if (dist < 115 || d.state === 'flee' || (d.state === 'watch' && d.memory <= 0)) {
+    return scatter(d, rex)
+  }
+  d.face = Math.sign(rex.x - d.x) || d.face
+  plan(d, 'watch', rex.x, rex.y, d.state === 'watch' ? d.memory : 0.85)
+}
+
+function distract(d, lure) {
+  d.alert = 0
+  d.anger = 0
+  d.strike = 0
+  plan(d, 'investigate', lure.x, lure.y, 1.4, 'lure')
 }
 
 function wander(d, leader) {
@@ -146,6 +175,9 @@ function wander(d, leader) {
 }
 
 function chase(d, p, id) {
+  if (id === 'player' && !d.alert && distance(d, p) > traits[d.type].reach) {
+    d.brace = d.type === 'rex' ? 0.65 : 0.38
+  }
   // Members of a pack fan out until they're in striking distance.
   const flank = distance(d, p) > 64 ? ((d.id % 3) - 1) * 22 : 0
   plan(d, 'chase', p.x - flank * d.vy, p.y + flank * d.vx, 3, id)
@@ -154,7 +186,8 @@ function chase(d, p, id) {
 
 function senses(s, d) {
   const p = s.player
-  const pd = p.room || p.hidden ? Infinity : distance(p, d)
+  const pd = p.room || p.hidden || s.sheltered ? Infinity : distance(p, d)
+  const grazer = d.type === 'trike' || d.type === 'brachio'
   let lure, noise, prey, threat, leader, packSignal
   let loudest = 0,
     preyDist = 118,
@@ -168,7 +201,9 @@ function senses(s, d) {
       noise = n
     }
   }
-  if (d.state === 'rest' && !noise && pd > 39 && d.memory > 0) return
+  const asleep = d.state === 'rest' && !noise && pd > 39 && d.memory > 0
+  if (asleep && !grazer) return
+  if (grazer) threatDist = 248
   for (const other of s.dinos) {
     if (d === other || other.gone) continue
     const dist = distance(d, other)
@@ -177,7 +212,10 @@ function senses(s, d) {
       if (dist < 190 && other.alert > 1 && other.state === 'chase') packSignal = other
       continue
     }
-    if (dist < threatDist && preyTypes[other.type]?.includes(d.type)) {
+    const dangerous = grazer
+      ? other.type === 'rex' && other.state !== 'rest'
+      : preyTypes[other.type]?.includes(d.type)
+    if (dist < threatDist && dangerous) {
       threat = other
       threatDist = dist
     }
@@ -186,7 +224,9 @@ function senses(s, d) {
       preyDist = dist
     }
   }
+  if (threat && grazer) return herdWarning(d, threat, threatDist)
   if (threat) return scatter(d, threat)
+  if (asleep) return
   if (d.type === 'brachio') {
     if (noise?.kind === 'car') return scatter(d, noise)
   } else {
@@ -195,10 +235,7 @@ function senses(s, d) {
       (((p.running || p.driving) && pd < 61) || (noise?.kind === 'car' && loudest > 219))
     )
       d.anger = 6
-    if (lure && pd > traits[d.type].reach) {
-      d.alert = 0
-      return plan(d, 'investigate', lure.x, lure.y, 1.4)
-    }
+    if (lure) return distract(d, lure)
     if (d.type !== 'trike' || d.anger > 0) {
       if (sees(d, p, pd)) return chase(d, p, 'player')
       if (d.state === 'chase' && d.target === 'player') {
@@ -235,43 +272,66 @@ function barrierBetween(s, d, x, y) {
 function strike(s, d, hit) {
   const cfg = traits[d.type]
   const victim = d.target === 'player' ? s.player : s.dinos[d.target]
-  // Recheck range and cover after wind-up so a dash or a newly built
-  // barricade can prevent the hit.
+  // The head commits to the last position seen before wind-up. A lateral
+  // dash can dodge a bite even when the player ends up within tail reach.
   const b = barrierBetween(s, d, d.tx, d.ty)
   if (b) b.hp--
   else if (
     victim &&
+    !(victim === s.player && s.sheltered) &&
     !victim.room &&
     !victim.hidden &&
     !victim.gone &&
     distance(victim, d) < cfg.reach + 6 &&
+    Math.hypot(victim.x - d.tx, victim.y - d.ty) < cfg.reach + 5 &&
     clearPath(d, victim, distance(victim, d))
   ) {
-    if (victim === s.player) hit(cfg.damage)
+    if (victim === s.player) hit(cfg.damage, d.type)
     else {
       victim.gone = 18 + roll(d) * 20
       d.recovery = 4
     }
   }
-  d.recovery = Math.max(d.recovery, d.type === 'rex' ? 1.6 : 1)
+  d.recovery = Math.max(d.recovery, d.type === 'rex' ? 2.3 : 1.45)
   d.think = 0
+  // A diving animal must climb past the target and turn for another pass.
+  if (d.type === 'ptera') {
+    const angle = Math.atan2(d.ty - d.y, d.tx - d.x)
+    return plan(d, 'search', d.x + 116 * Math.cos(angle), d.y + 116 * Math.sin(angle), 2.6)
+  }
   plan(d, 'search', d.tx, d.ty, 1.5)
 }
 
 function advance(s, d, dt) {
-  if (d.state === 'rest') return
+  if (d.state === 'rest' || d.state === 'watch') return
   const cfg = traits[d.type]
   const dx = d.tx - d.x,
     dy = d.ty - d.y,
     length = Math.hypot(dx, dy)
   const chasing = d.state === 'chase'
+  if (chasing && d.target === 'player') {
+    if (d.brace > 0) {
+      d.face = Math.sign(dx) || d.face
+      return
+    }
+    // Don't let an entire pack sprint indefinitely behind a tired player.
+    d.pursuit += dt
+    if (d.pursuit > 4.5 + (d.id % 3) * 0.3) {
+      d.alert = 0
+      d.recovery = 2
+      return plan(d, 'search', d.tx, d.ty, 3)
+    }
+  }
   if (chasing && length < cfg.reach) {
     d.state = 'attack'
-    d.memory = d.type === 'rex' ? 0.55 : 0.34
+    d.memory = d.type === 'rex' ? 0.68 : 0.45
     d.face = Math.sign(dx) || d.face
     return
   }
-  if (length < 4) {
+  // Stop with the snout over the can rather than walking past it.
+  const sniffDistance = d.target === 'lure' ? cfg.reach : 4
+  if (length < sniffDistance) {
+    if (d.target === 'lure') d.face = Math.sign(dx) || d.face
     if (d.state === 'search') {
       d.vx = Math.cos(s.time * 3)
       d.vy = Math.sin(s.time * 3)
@@ -304,7 +364,14 @@ function advance(s, d, dt) {
       if (d.state === 'wander') d.memory = 0
     }
   }
-  if (d.moving) d.anim = (d.anim + (tau * amount) / cfg.stride) % tau
+  if (d.moving) {
+    // The near leg plants at a quarter turn. Match that impact to the
+    // shared rumble, puddles and lamp shudder, including after reload.
+    d.anim =
+      d.type === 'rex'
+        ? ((s.time / strideTime(d) + 0.25) % 1) * tau
+        : (d.anim + (tau * amount) / cfg.stride) % tau
+  }
 }
 
 export function updateDinos(s, dt, hit) {
@@ -325,15 +392,29 @@ export function updateDinos(s, dt, hit) {
       continue
     }
     d.alert = Math.max(0, d.alert - step)
+    d.brace = Math.max(0, (d.brace ?? 0) - step)
+    d.pursuit ??= 0
     d.anger = Math.max(0, d.anger - step)
     d.memory -= step
     d.think -= step
     d.recovery = Math.max(0, d.recovery - step)
+    // Process a last-second throw before resolving the bite. Normal
+    // perception ticks are too sparse to handle this reliably.
+    if (d.state === 'attack' && d.target === 'player') {
+      for (let i = s.noises.length - 1; i >= 0; i--) {
+        const n = s.noises[i]
+        if (n.kind === 'lure' && n.ttl > 0 && distance(d, n) < n.r) {
+          distract(d, n)
+          break
+        }
+      }
+    }
     if (d.state === 'attack') {
-      d.strike = Math.min(1, d.strike + step * 3.8)
+      d.strike = Math.min(1, d.strike + step * (d.type === 'rex' ? 1.7 : 2.6))
       if (d.memory <= 0) strike(s, d, hit)
     } else if (d.recovery) {
       d.strike = Math.max(0, d.strike - step * 5)
+      if (d.type === 'ptera') advance(s, d, step)
     } else {
       d.strike = 0
       if (d.think <= 0) {

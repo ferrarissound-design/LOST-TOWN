@@ -1,3 +1,4 @@
+import { SHORT, STANDARD } from './loop.js'
 import { rooms } from './world.js'
 import { items } from './survival.js'
 const key = 'lost-town:v1'
@@ -18,6 +19,7 @@ export function read(slot = 'save') {
       )
     )
       return null
+    if (value.duration !== STANDARD) value.duration = SHORT
     value.memory.dangers ??= []
     value.memory.sightings ??= {}
     return value

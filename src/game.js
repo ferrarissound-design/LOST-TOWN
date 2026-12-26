@@ -1,3 +1,6 @@
+import { start } from './world.js'
+import { STANDARD, SHORT, duration } from './loop.js'
+import { telephone, recordCall, intercom } from './tape.js'
 import { spawnDinos, updateDinos } from './dinos.js'
 import { spawnResidents, updateResidents, talk, rescue } from './residents.js'
 import { broadcast, finish, newAnomalies, prepared, readNote, scan, school, terminal } from './story.js'
@@ -6,6 +9,8 @@ import {
   damage,
   grant,
   nearby,
+  interactionHint,
+  distance,
   newCars,
   newLoot,
   newPlayer,
@@ -19,11 +24,13 @@ import {
 export { items } from './survival.js'
 export { objective, target, terminal, endings } from './story.js'
 
-// The world lasts a single day. Only the notebook is copied across loops.
-export const clock = (s) => Math.floor(22 * 60 + 17 + 2 * s.time) % 1440
+// The town resets each day. The notebook and recorded calls survive.
+export { clock } from './loop.js'
 
-export function createGame(previous) {
+export function createGame(previous, length = STANDARD) {
   const memory = {
+    pendingCall: previous?.pendingCall ?? null,
+    lastTape: previous?.lastTape ?? null,
     loop: (previous?.loop || 0) + 1,
     records: { ...previous?.records },
     dangers: [...(previous?.dangers || [])],
@@ -33,7 +40,12 @@ export function createGame(previous) {
   return {
     memory,
     signalReady: prepared(memory.records),
+    duration: length === SHORT ? SHORT : STANDARD,
     time: 0,
+    speakerUsed: false,
+    sheltered: false,
+    fatalAttack: null,
+    hints: {},
     player: newPlayer(),
     dinos: spawnDinos(),
     noises: [],
@@ -55,9 +67,11 @@ export const prompt = (s) => nearby(s)?.label || ''
 
 function interact(s) {
   const near = nearby(s)
-  if (!near) return toast(s, '調べたいものに近づこう')
+  if (!near) return toast(s, interactionHint(s))
   const { point, kind } = near
   switch (kind) {
+    case 'phone':
+      return telephone(s)
     case 'enter':
       return changeRoom(s, point.id)
     case 'exit':
@@ -73,6 +87,7 @@ function interact(s) {
     case 'loot':
       point.taken = true
       grant(s, point.contents)
+      if (point.id === 'home' && !s.memory.records.home) return telephone(s)
       return readNote(s, point.id)
     case 'hide':
       s.player.hidden = !s.player.hidden
@@ -83,21 +98,28 @@ function interact(s) {
   }
 }
 
-function restart(s) {
-  Object.assign(s, createGame(s.memory))
+function restart(s, length) {
+  Object.assign(s, createGame(s.memory, length))
   sound(s, 'rewind')
-  toast(s, '第' + s.memory.loop + '周　調査記録を引き継いだ')
+  toast(
+    s,
+    s.memory.pendingCall
+      ? '自宅の留守番電話に、新しい伝言がある。'
+      : '第' + s.memory.loop + '周　調査記録を引き継いだ',
+  )
 }
 
-export function act(s, action) {
+export function act(s, action, length = s.duration) {
   if (s.ending) {
-    if (action === 'again') restart(s)
+    if (action === 'again') restart(s, length)
     return
   }
   if (s.dialog) {
     if (!s.dialog.choices.some((c) => c.action === action)) return
     s.dialog = null
-    if (action === 'confirm') restart(s)
+    if (action === 'confirm') restart(s, length)
+    if (action.startsWith('call:')) recordCall(s, action.slice(5))
+    if (action.startsWith('speaker:')) intercom(s, action.slice(8))
     if (action === 'broadcast') broadcast(s)
     if (action.startsWith('save:'))
       rescue(
@@ -118,7 +140,9 @@ export function act(s, action) {
   if (action === 'rewind') {
     s.dialog = {
       title: '時間を巻き戻す',
-      text: '街も人も、転移直後に戻る。調査記録と避難者の連絡先だけを持って、あの夜をやり直す。',
+      text:
+        '街も人も、転移直後に戻る。調査記録と避難者の連絡先を持って、あの夜をやり直す。' +
+        (s.memory.pendingCall ? '　自宅の留守番電話に伝言が届く。' : ''),
       choices: [
         { label: '巻き戻す', action: 'confirm' },
         { label: '戻る', action: 'close' },
@@ -130,11 +154,18 @@ export function act(s, action) {
 export function step(s, input, dt) {
   if (s.dialog || s.ending) return
   s.time += dt
+  if (duration(s) - s.time < 1e-8) s.time = duration(s)
   if (s.toast && (s.toast.ttl -= dt) <= 0) s.toast = null
   s.noises = s.noises.filter((noise) => (noise.ttl -= dt) > 0)
   s.barricades = s.barricades.filter((b) => b.hp > 0)
   travel(s, input, dt)
-  updateDinos(s, dt, (amount) => damage(s, amount))
+  s.sheltered = s.memory.loop === 1 && s.time < 90 && !s.player.room && distance(s.player, start) <= 90
+  if (s.player.hp <= 0) return finish(s, 'failure')
+  updateDinos(s, dt, (amount, type) => {
+    if (s.sheltered || s.player.hp <= 0) return
+    damage(s, amount)
+    if (s.player.hp === 0) s.fatalAttack = type
+  })
   updateResidents(s, dt)
   if (!s.player.room) {
     for (const d of s.dinos) {
@@ -142,5 +173,10 @@ export function step(s, input, dt) {
       if (Math.hypot(d.x - s.player.x, d.y - s.player.y) < 110) s.memory.sightings[d.type] = true
     }
   }
-  if (s.player.hp <= 0 || s.time >= 720) finish(s, 'failure')
+  const hints = (s.hints ??= {})
+  if (!s.toast && !hints.battery && s.player.battery <= 25) {
+    hints.battery = true
+    toast(s, '電池残り25%以下。コンビニの乾電池を持ち物から使おう')
+  }
+  if (s.player.hp <= 0 || s.time >= duration(s)) finish(s, 'failure')
 }
