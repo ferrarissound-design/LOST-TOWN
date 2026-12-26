@@ -1,0 +1,25 @@
+{
+  "name": "lost-town",
+  "version": "1.0.0",
+  "description": "",
+  "directories": {
+    "test": "tests"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.js",
+    "e2e": "playwright test",
+    "start": "node server.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ferrarissound-design/LOST-TOWN.git"
+  },
+  "type": "module",
+  "bugs": {
+    "url": "https://github.com/ferrarissound-design/LOST-TOWN/issues"
+  },
+  "homepage": "https://github.com/ferrarissound-design/LOST-TOWN#readme",
+  "devDependencies": {
+    "@playwright/test": "^1.66.1"
+  }
+}
