@@ -8,6 +8,7 @@ const types = {
   '.js': 'text/javascript',
   '.html': 'text/html',
   '.png': 'image/png',
+  '.mp3': 'audio/mpeg',
   '.webmanifest': 'application/manifest+json',
 }
 createServer(async (req, res) => {

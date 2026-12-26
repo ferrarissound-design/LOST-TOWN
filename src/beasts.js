@@ -131,9 +131,9 @@ function hind({ poly: p, oval: o }, x, y, foot, up, front, small) {
 function rex(r, step, bob, a, rest) {
   const { poly: p, oval: o, dot } = r
   const y = -31 + bob + rest * 10,
-    tip = y + 2 + step * 4
-  const x = 29 + round(a * 7),
-    j = y - 12 + round(a * 17) + rest * 4
+    tip = y + 2 + step * 4 + r.ready * 6
+  const x = 29 + round(a * 7) - r.ready * 6,
+    j = y - 12 + round(a * 17) + rest * 4 - r.ready * 9 + r.sniff * 19
   hind(r, 4, y + 4, -9 * step, Math.max(0, r.lift * 3) + 2, false, false)
   // Counterweight tail, rib cage and nape
   p(
@@ -218,7 +218,7 @@ function rex(r, step, bob, a, rest) {
   p(3, 12, y + 3, 21, y + 8, 26, y + 7, 22, y + 12, 15, y + 10)
   p(5, 13, y + 3, 20, y + 7, 25, y + 7, 20, y + 9)
   // Hinged lower jaw, tongue, ivory teeth; the upper skull lunges out to bite.
-  const gap = round(1 + 10 * a)
+  const gap = round(1 + 10 * a + r.ready * 5)
   p(2, x, j + 5, x + 17, j + 6, x + 15, j + 12 + gap, x - 3, j + 9)
   p(9, x + 1, j + 9, x + 12, j + 11 + gap, x + 3, j + 6)
   p(4, x - 3, j + 6, x + 4, j + 10, x + 18, j + 9 + gap, x + 16, j + 14 + gap, x + 7, j + 13 + gap)
@@ -262,11 +262,12 @@ function rex(r, step, bob, a, rest) {
 
 function raptor(r, step, bob, a, rest) {
   const { poly: p, oval: o, dot } = r
-  const y = -16 + bob + rest * 6,
-    x = 13 + a * 5,
-    j = y - 7 + a * 9
+  const y = -16 + bob + rest * 6 + r.ready * 4,
+    x = 13 + a * 5 + r.ready * 2,
+    j = y - 7 + a * 9 + r.ready * 4 + r.sniff * 10
   hind(r, 2, y + 2, -step * 6, Math.max(0, r.lift * 2) + 1, false, true)
-  const tip = y - 3 + step * 3
+  const tip = y - 3 + step * 3 - r.ready * 10
+  if (r.ready) p(3, -33, tip, -12, y - 4, -8, y, -17, y - 2, -31, tip + 2)
   p(3, -33, tip, -12, y - 2, 2, y - 4, 9, y - 4, x - 2, j, x + 2, j + 4, 9, y + 6, 2, y + 7, -12, y + 1)
   p(5, -32, tip, -7, y - 4, 2, y - 5, 8, y - 4, x, j - 2, 8, y + 1, 2, y - 2)
   p(9, -33, tip, -20, tip - 2, -23, tip, -19, tip + 2)
@@ -285,8 +286,8 @@ function raptor(r, step, bob, a, rest) {
   dot(2, x + 7, j)
 }
 
-function compy({ poly: p, dot }, step, bob, a, rest) {
-  const y = -7 + bob + rest * 2 - a * 3
+function compy({ poly: p, dot, ready, sniff }, step, bob, a, rest) {
+  const y = -7 + bob + rest * 2 - a * 3 + ready * 2 + sniff * 2
   p(2, 0, y, 4, y + 3, 1 - step * 3, 0, step * -3, 0, 1, y + 3)
   p(4, -15, y - 3 + step * 2, -3, y - 2, 4, y - 1, 6, y - 4, 7, y - 2, 3, y + 3, -3, y + 2)
   p(6, -11, y - 2 + step, -2, y - 3, 4, y - 1, -3, y - 1)
@@ -334,8 +335,8 @@ function trike(r, step, bob, a, rest) {
   for (let x = -14; x < 10; x += 5) p(4, x, y - 10, x + 3, y - 10, x + 1, y - 4)
   pillar(r, -13, y, -5 * step, Math.max(0, r.lift * 2), true, 5)
   pillar(r, 10, y - 2, 5 * step, Math.max(0, -r.lift * 2), true, 5)
-  const x = 20 + a * 4,
-    j = y + 5 - a * 9
+  const x = 20 + a * 4 - r.watch * 3,
+    j = y + 5 - a * 9 - r.watch * 10 + r.ready * 3
   p(2, x - 4, j - 7, x + 8, j - 5, x + 14, j + 6, x + 5, j + 8, x - 4, j + 4)
   // Bone knobs and red warning markings on the frill
   o(3, x - 6, j - 7, 9, 13)
@@ -379,8 +380,8 @@ function brachio(r, step, bob, a, rest) {
   o(5, 5, y - 10, 25, 12)
   pillar(r, -24, y, -7 * step, Math.max(0, 3 * r.lift), true, 7)
   pillar(r, 18, y - 8, 7 * step, Math.max(0, -3 * r.lift), true, 7)
-  const x = 40 + step * 2 + rest * 14,
-    j = y - 60 + rest * 29 + bob
+  const x = 40 + step * 2 + rest * 14 - r.watch * 13,
+    j = y - 60 + rest * 29 + bob - r.watch * 11
   p(4, 8, y - 18, 24, y - 26, x - 6, j + 3, x + 6, j + 1, 33, y - 10, 28, y + 3, 13, y + 1)
   p(6, 25, y + 2, 32, y - 26, x + 2, j + 4, x + 6, j + 3, 34, y - 10, 29, y + 3)
   p(5, 0, y - 21, 19, y - 24, x - 6, j + 1, x, j + 5, 29, y - 21, 21, y - 11)
@@ -404,8 +405,8 @@ function brachio(r, step, bob, a, rest) {
   dot(1, x + 11, j - 2)
 }
 
-function ptera({ poly: p, oval: o, dot }, step, bob, a) {
-  const y = -31 + bob * 2 + a * 18
+function ptera({ poly: p, oval: o, dot, ready, sniff }, step, bob, a) {
+  const y = -31 + bob * 2 + a * 18 - ready * 9 + sniff * 14
   for (const side of [-1, 1]) {
     const h = y + side * 9 + step * 13
     const tip = h + step * 14
@@ -435,11 +436,19 @@ export function drawDino(ctx, d, t) {
     ? Math.floor(((d.anim || 0) * 6) / PI) % 12
     : (Math.floor(t * 1.1 + (d.id || 0)) % 4) * 3
   const a = round((d.strike || 0) * 4) / 4
-  const key = [d.type, frame, stride, rest, a].join('/')
+  // Telegraph intent through posture even in silence. These are discrete
+  // poses so movement and countdown timers never grow the cel cache.
+  const watch = Number(d.state === 'watch')
+  const ready = Number(d.brace > 0)
+  const sniff = Number(d.target === 'lure' && !d.moving)
+  const key = [d.type, frame, stride, rest, a, watch, ready, sniff].join('/')
   if (!cels.has(key)) {
     const r = raster(d.type)
+    Object.assign(r, { watch, ready, sniff })
     const phase = (frame * PI) / 6
-    r.lift = round(Math.cos(phase) * stride)
+    // Lift the foot swinging forward, leaving its counterpart grounded
+    // while the animal moves over that leg.
+    r.lift = round(-Math.cos(phase) * stride)
     paint[d.type](r, stride * Math.sin(phase), round(Math.cos(phase)), a, rest)
     cels.set(key, r.finish())
   }

@@ -1,4 +1,6 @@
 import { clock, items, objective, prompt, endings } from './game.js'
+import { minutes, remaining, SHORT } from './loop.js'
+import { warning } from './tape.js'
 import { names } from './dinos.js'
 import { map } from './map.js'
 import { buildings } from './world.js'
@@ -55,12 +57,18 @@ const pad = (num) => ('0' + num).slice(-2)
 function change(id, value) {
   if ($(id).textContent !== value) $(id).textContent = value
 }
+function locationLabel(s) {
+  const place = buildings.find((b) => b.id === s.player.room)?.name
+  return '第' + s.memory.loop + '周　' + minutes(clock(s)) + '　' + (place || '三枝市')
+}
+export function showSave(s) {
+  document.querySelector('#menu [data-action=load]').disabled = !s
+  change('saved', s ? locationLabel(s) : '')
+}
 export function hud(s, threat) {
-  const p = s.player,
-    m = clock(s)
+  const p = s.player
   for (const key in bars) $(key).style.width = Math.ceil(p[key]) + '%'
-  const place = buildings.find((b) => b.id === p.room)?.name
-  change('clock', `第${s.memory.loop}周　${pad(Math.floor(m / 60))}:${pad(m % 60)}　${place || '三枝市'}`)
+  change('clock', locationLabel(s))
   change('goal', objective(s))
   change(
     'status',
@@ -81,6 +89,7 @@ export function hud(s, threat) {
       .join('　'),
   )
   const action = prompt(s)
+  $('touch').querySelector('[data-action="interact"]').classList.toggle('ready', !!action)
   change('prompt', action)
   $('tools').firstChild.classList.toggle('active', p.light)
   $('touch').lastElementChild.classList.toggle('active', p.crouch)
@@ -93,8 +102,8 @@ const guide = `<div class="instructions">
   ${pair('ライト・中断', 'F・Esc ／ 右上のライト・一時停止')}
   </div>
   <p>黄色の矢印を追って三つの波形を集めよう。緑や赤の印は生存者。話しかけて学校へ避難させよう。</p>
-  <p>走る音や車の音は恐竜を呼ぶ。屈んで近づき、茂みや室内に隠れよう。空き缶を投げて陽動し、角材で道を塞げる。</p>
-  <p>街の寿命は一日（実時間12分）。中断メニューでセーブや時間の巻き戻しができる。調査記録と連絡先は周回を越えて残る。</p>`
+  <p>走る音や車の音は恐竜を呼ぶ。屈んで近づき、茂みや室内に隠れよう。空き缶を投げて陽動し、角材で道を塞げる。出口は下に歩いても出られる。電池はコンビニで入手し、持ち物から使う。</p>
+  <p>街の寿命は一日（標準30分・短縮12分）。最初の周回は自宅前で90秒間、襲われずに操作を試せる。中断メニューでセーブや時間の巻き戻しができる。調査記録と連絡先は周回を越えて残る。</p>`
 
 const observations = {
   rex: '近づくと地面が揺れる。大きく顎を開く瞬間に走って間合いを外す。',
@@ -104,6 +113,8 @@ const observations = {
   ptera: '翼竜は壁を越えて追ってくる。建物の中へ逃げ込もう。',
   compy: '小さな体で集団行動する。大型の捕食者から逃げる習性がある。',
 }
+const volume = (label, id, n) =>
+  `<label class="mix">${label}<input type="range" aria-label="${label}" data-volume="${id}" min="0" max="100" value="${Number(n)}"><output>${Number(n)}%</output></label>`
 export function panel(page, s, settings) {
   const on = (a) => (a ? 'オン' : 'オフ')
   switch (page) {
@@ -112,7 +123,10 @@ export function panel(page, s, settings) {
     case 'settings':
       return [
         '設定',
-        button('sound', '効果音　' + on(settings.sound)) +
+        button('duration', '次の周回　' + (settings.duration === SHORT ? '12分（短縮）' : '30分（標準）')) +
+          button('sound', 'サウンド　' + on(settings.sound)) +
+          volume('効果音', 'effects', settings.effects) +
+          volume('環境音', 'environment', settings.environment) +
           button('crt', 'CRT フィルター　' + on(settings.crt)) +
           button('shake', '画面の揺れ　' + on(settings.shake)) +
           (document.fullscreenEnabled ? button('full', '全画面の切り替え') : ''),
@@ -133,7 +147,7 @@ export function panel(page, s, settings) {
       ]
     case 'pause':
       return [
-        '一時停止',
+        '一時停止　残り ' + minutes(remaining(s)),
         button('back', 'ゲームに戻る') +
           button('records', '調査記録') +
           button('save', 'セーブ') +
@@ -188,7 +202,8 @@ export function panel(page, s, settings) {
     case 'dialog':
       return [
         s.dialog.title,
-        '<p>' +
+        (s.dialog.tape ? signal(s.dialog.tape) : '') +
+          '<p>' +
           escapeText(s.dialog.text) +
           '</p>' +
           s.dialog.choices.map((a) => button(a.action, a.label)).join(''),
@@ -203,12 +218,28 @@ export function showPanel(page, s, settings) {
     '<header><h2>' + escapeText(heading) + '</h2>' + control('back', '閉じる', 'close') + '</header>' + html
   $('panel').scrollTop = 0
 }
+function signal(mode) {
+  const label = mode === 'tape' ? 'PLAY　01' : mode === 'dial' ? 'LINE　017' : 'PA　FM'
+  return `<div class="signal" aria-hidden="true"><span>${label}</span><div>${Array.from({ length: 48 }, (_, i) => `<i style="height:${16 + Math.round(Math.abs(Math.sin(i * 1.7) * Math.cos(i * 0.3)) * 84)}%;animation-delay:-${(i * 37) % 400}ms"></i>`).join('')}</div></div>`
+}
+
 export function showStory(ending) {
   $('story').hidden = false
   $('story').className = ending ? ending.id : 'intro'
+  if (!ending) {
+    $('story').innerHTML = `<article><b>1996.08.17　22:16　／　三枝市</b>
+      <h2>留守番電話</h2>
+      ${signal('tape')}
+      <p class="recording">${warning.replace('。', '。<br>')}</p>
+      <p>録音の日付は、明日だった。<br>一分後、町じゅうの防災無線が鳴り、<br>窓の向こうの隣町が、森に変わった。</p>
+      ${button('begin', '外へ出る')}</article>`
+    return
+  }
+  const report = ending.report ? `<div class="result">${escapeText(ending.report)}</div>` : ''
+  const advice = ending.advice ? `<div class="advice">${escapeText(ending.advice)}</div>` : ''
   $('story').innerHTML =
-    `<article><b>${ending ? 'LOST TOWN　／　END ' + pad(Object.keys(endings).indexOf(ending.id) + 1) : '1996.08.17　22:17'}</b>
-    <h2>${ending ? escapeText(ending.title) : '三枝市　住宅街'}</h2>
-    <p>${ending ? escapeText(ending.text) : '「明日の今頃、この街はありません」<br>防災無線の声と同時に、空が裂けた。<br>山の向こうにあったはずの隣町は、見渡す限りの森に変わっていた。'}</p>
-    ${ending ? button('again', '記録を引き継いで巻き戻す') + button('return', 'タイトルへ') : button('begin', '外へ出る')}`
+    `<article><b>LOST TOWN　／　END ${pad(Object.keys(endings).indexOf(ending.id) + 1)}</b>
+    <h2>${escapeText(ending.title)}</h2>${report}
+    <p>${escapeText(ending.text)}</p>${advice}
+    ${button('again', '記録を引き継いで巻き戻す') + button('return', 'タイトルへ')}</article>`
 }

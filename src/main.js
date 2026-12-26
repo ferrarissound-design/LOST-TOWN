@@ -3,13 +3,19 @@ import { epilogue } from './epilogue.js'
 import { render } from './render.js'
 import { createGame, act, step } from './game.js'
 import { distance } from './survival.js'
+import { announcement } from './tape.js'
 import { read, write } from './storage.js'
-import { unlock, ambience, sound } from './sound.js'
+import { nearestRex, strideTime } from './omens.js'
+import { STANDARD, SHORT, fixedClock } from './loop.js'
+import { unlock, ambience, sound, silenceTape } from './sound.js'
 import { listen, reset, input } from './input.js'
-import { $, initHUD, quick, hud, showPanel, showStory } from './ui.js'
+import { $, initHUD, quick, hud, showPanel, showStory, showSave } from './ui.js'
 
 const settings = {
   sound: true,
+  effects: 85,
+  environment: 65,
+  duration: STANDARD,
   crt: false,
   shake: !matchMedia('(prefers-reduced-motion:reduce)').matches,
   ...read('settings'),
@@ -33,6 +39,18 @@ const buttons = () => [
   ),
 ]
 const select = listen(playing, run, buttons)
+const advance = fixedClock((controls, dt) => step(state, controls, dt))
+$('panel').addEventListener('input', (e) => {
+  const field = e.target.dataset.volume
+  if (!['effects', 'environment'].includes(field)) return
+  settings[field] = e.target.valueAsNumber
+  e.target.nextElementSibling.textContent = settings[field] + '%'
+  unlock(settings)
+  write(settings, 'settings')
+})
+$('panel').addEventListener('change', (e) => {
+  if (e.target.dataset.volume) sound(e.target.dataset.volume === 'effects' ? 'tick' : 'testWind')
+})
 
 function resize() {
   const scale = Math.max(
@@ -49,6 +67,9 @@ function options() {
   quick(settings)
 }
 function panel(id = '') {
+  // Hidden inputs can keep focus until the browser paints the next frame.
+  if ($('panel').contains(document.activeElement)) document.activeElement.blur()
+  if (page === 'dialog') silenceTape()
   page = id
   for (const key of ['title', 'hud', 'quick', 'story']) $(key).inert = !!page
   reset()
@@ -63,14 +84,16 @@ function screen(id) {
   $('story').hidden = true
   if (id === 'title') {
     state = null
-    document.querySelector('#menu [data-action=load]').disabled = !read()
+    showSave(read())
   } else if (id === 'play') {
     render(ctx, state)
     hud(state, '')
   } else showStory(state.ending)
   if (id === 'end') closing = epilogue(state)
   if (id === 'play') {
-    rumble = state.time
+    rumble = -1
+    lastThreat = 0
+    lastCycle = -1
     roar = state.time + 6
     shake = 0
   }
@@ -112,10 +135,11 @@ function drain() {
   } else if (state.dialog && !page) panel('dialog')
 }
 function run(action) {
-  unlock(settings.sound)
-  if (action === 'sound' || action === 'crt' || action === 'shake') {
-    settings[action] = !settings[action]
-    unlock(settings.sound)
+  unlock(settings)
+  if (['sound', 'crt', 'shake', 'duration'].includes(action)) {
+    if (action === 'duration') settings.duration = settings.duration === STANDARD ? SHORT : STANDARD
+    else settings[action] = !settings[action]
+    unlock(settings)
     write(settings, 'settings')
     options()
     if (page === 'settings') {
@@ -153,12 +177,13 @@ function run(action) {
       if (read()) return panel('overwrite')
       return run('start')
     case 'start':
-      state = createGame()
-      sound('radio')
+      state = createGame(null, settings.duration)
+      sound('tape')
       screen('intro')
       render(ctx, state)
       return
     case 'begin':
+      silenceTape()
       sound('rewind')
       flash()
       screen('play')
@@ -185,41 +210,63 @@ function run(action) {
   if (!state) return
   if (page) panel()
   const loop = state.memory.loop
-  act(state, action)
+  act(state, action, settings.duration)
   if (loop !== state.memory.loop) screen('play')
   drain()
   save()
 }
 
+let lastThreat = 0,
+  lastCycle = -1
 function danger() {
   const p = state.player
-  let danger = false
-  if (!p.room) {
-    for (const d of state.dinos) {
-      if (d.gone > 0) continue
-      const dist = distance(p, d)
-      if (d.alert > 0 && dist < 150 && ['chase', 'attack'].includes(d.state)) danger = true
-      if (d.type === 'rex' && dist < 185 && d.moving && state.time >= rumble) {
-        shake = dist < 95 ? 3 : 1
-        rumble = state.time + 0.68
-        sound('quake')
-      }
-    }
-    if (state.time >= roar) {
-      sound('roar')
-      roar = state.time + 26 + Math.random() * 23
+  const rex = nearestRex(state)
+  let threat
+  if (!p.room && !p.hidden && !state.sheltered) {
+    threat = state.dinos.find(
+      (d) =>
+        !d.gone &&
+        d.target === 'player' &&
+        (d.state === 'chase' || d.state === 'attack') &&
+        distance(p, d) < 165,
+    )
+  }
+  if (threat && state.time >= lastThreat) {
+    sound(threat.type)
+    lastThreat = state.time + 5
+    const hints = (state.hints ??= {})
+    if (!hints.chase) {
+      hints.chase = true
+      notify('持ち物の空き缶で音を立てて、茂みや屋内へ')
     }
   }
-  $('hud').classList.toggle('danger', danger || p.hp < 25)
-  return danger
+  if (rex) {
+    const stride = strideTime(rex.d)
+    const beat = Math.floor(state.time / stride) * stride
+    if (beat > rumble && state.time - beat < 0.13) {
+      rumble = beat
+      shake = rex.dist < 95 ? 3 : rex.dist < 185 ? 1 : 0
+      sound('quake', 1 - (0.64 * rex.dist) / 260)
+    }
+  } else if (!p.room && state.time >= roar) {
+    sound('roar')
+    roar = state.time + 26 + Math.random() * 23
+  }
+  const pa = announcement(state)
+  if (pa && pa.cycle !== lastCycle) {
+    lastCycle = pa.cycle
+    const level = p.room ? (p.room === 'school' ? 0.6 : 0) : 1 - distance(p, pa.source) / 540
+    if (level > 0) sound('intercom', level)
+  }
+  ambience(p.room, state.time % 100 < 60, !!rex || !!threat, false)
+  $('hud').classList.toggle('danger', !!threat || p.hp < 25)
+  return threat
     ? '追跡中！'
     : !p.room && state.memory.dangers.some((m) => m.loop < state.memory.loop && distance(m, p) < 75)
       ? '襲撃の記憶'
       : ''
 }
-
-let drawTime = 0,
-  ambientLevel = 0
+let drawTime = 0
 function frame(now) {
   const elapsed = Math.min(0.1, (now - last) / 1000)
   last = now
@@ -232,9 +279,7 @@ function frame(now) {
     drawTime = now
   }
   if (playing()) {
-    const movement = input()
-    const steps = Math.ceil(elapsed * 60)
-    for (let i = 0; i < steps; i++) step(state, movement, elapsed / steps)
+    advance(elapsed, input)
     drain()
     if (playing()) {
       const threat = danger()
@@ -244,11 +289,7 @@ function frame(now) {
       if (state.time > auto) save()
     }
   }
-  const level = playing() && !state.player.room ? (state.time % 100 < 60 ? 0.09 : 0.025) : 0
-  if (ambientLevel !== level) {
-    ambience(level)
-    ambientLevel = level
-  }
+  if (!playing()) ambience(null, false, false, true)
   const text = now < expires ? notification : playing() ? state.toast?.text : ''
   $('toast').hidden = !text
   if (text && $('toast').textContent !== text) $('toast').textContent = text

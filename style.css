@@ -127,6 +127,14 @@ h1 {
   line-height: 1.45;
   text-shadow: 0 2px 4px #000;
 }
+#saved:not(:empty) {
+  display: block;
+  font-size: max(12px, 0.63em);
+  color: #abcdd2;
+  letter-spacing: 0.04em;
+  font-weight: 500;
+  padding-top: 0.2em;
+}
 #menu button.active {
   color: var(--gold);
   text-shadow: 0 0 14px #ff8b3377;
@@ -429,9 +437,7 @@ button.chosen {
   text-shadow: 1px 1px 4px black;
   margin-bottom: 2em;
 }
-#story.failure {
-  filter: grayscale(0.85);
-}
+
 #story.true,
 #story.rescue {
   background-color: #508399;
@@ -741,5 +747,213 @@ button.chosen {
   #story p {
     margin: 10px 0;
     line-height: 1.8;
+  }
+}
+
+/* A recorded voice, at home and on the research switchboard. */
+#story.intro {
+  background:
+    linear-gradient(90deg, #020712c9, transparent 68%),
+    url(assets/answer.png) 64% center/cover;
+}
+#story.intro article {
+  width: min(44%, 540px);
+}
+#story .recording {
+  text-wrap: balance;
+  font-size: 1.17em;
+  color: #fff1cf;
+  margin-bottom: 1em;
+  line-height: 1.85;
+}
+.signal {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  height: 32px;
+  margin: 14px 0;
+  color: #ff826b;
+  font: bold 14px monospace;
+  white-space: nowrap;
+}
+.signal span:before {
+  content: '';
+  display: inline-block;
+  background: currentColor;
+  width: 7px;
+  height: 7px;
+  box-shadow: 0 0 8px currentColor;
+  margin-right: 0.65em;
+}
+.signal div {
+  flex: 1;
+  display: flex;
+  gap: 2px;
+  height: 24px;
+  align-items: center;
+}
+.signal i {
+  flex: 1;
+  background: var(--cyan);
+  opacity: 0.78;
+  animation: meter 0.48s steps(5) alternate infinite;
+  min-width: 1px;
+  max-width: 4px;
+}
+@keyframes meter {
+  from {
+    transform: scaleY(0.22);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+#touch button.ready {
+  background: #533613cc;
+  box-shadow: 0 0 0 4px #ffbf4933;
+}
+.mix {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1em;
+  font-size: 0.93em;
+  font-weight: 600;
+  padding: 10px 12px;
+}
+.mix output {
+  width: 4ch;
+  text-align: right;
+  font: 14px monospace;
+  color: var(--cyan);
+}
+.mix input {
+  flex: 1;
+  min-width: 60px;
+  accent-color: var(--cyan);
+  height: 26px;
+  touch-action: pan-y;
+}
+.result {
+  color: #ffe7b5;
+  font-weight: bold;
+  padding-block: 0.45em;
+  border-block: 1px solid var(--line);
+}
+.advice {
+  color: var(--cyan);
+  line-height: 1.7;
+  margin: 1em 0;
+}
+
+#story.failure p {
+  line-height: 1.75;
+  margin-bottom: 0.7em;
+}
+@media (max-width: 900px) {
+  #story.intro article {
+    width: 51%;
+    margin-left: 2%;
+    text-shadow: 0 1px 4px #000;
+  }
+  #story.intro p {
+    font-size: 1em;
+    margin: 12px 0;
+    line-height: 1.75;
+  }
+}
+@media (max-aspect-ratio: 1/1) {
+  #story.intro {
+    align-items: end;
+    background:
+      linear-gradient(0deg, #040914 52%, transparent 73%),
+      url(assets/answer.png) 93% top/auto 49% no-repeat,
+      #040914;
+  }
+  #story.intro article {
+    width: 100%;
+    max-height: 64%;
+    margin: 0;
+    padding: 0 7vw max(5vh, env(safe-area-inset-bottom));
+  }
+  #story.intro h2 {
+    margin: 10px 0;
+  }
+}
+@media (max-height: 510px) and (orientation: landscape) {
+  #story.intro h2,
+  #story.intro .signal,
+  #story.intro p {
+    margin: 7px 0;
+  }
+  #story.intro article {
+    font-size: 14px;
+    padding: 10px 18px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .signal i {
+    animation: none;
+  }
+}
+
+@media (max-height: 700px) and (orientation: portrait) {
+  #story:not(.intro) article {
+    max-height: 73%;
+    padding-bottom: max(12px, env(safe-area-inset-bottom));
+    background: linear-gradient(0deg, #040b17 85%, transparent);
+  }
+  #story:not(.intro):before {
+    background: linear-gradient(0deg, #040b17 68%, transparent 78%);
+  }
+  #story:not(.intro) canvas {
+    height: 33%;
+  }
+  #story h2,
+  #story p,
+  .advice {
+    line-height: 1.55;
+    margin-block: 7px;
+  }
+  #story .result {
+    font-size: 0.94em;
+  }
+}
+@media (max-height: 410px) and (orientation: landscape) {
+  #story article,
+  #story.intro article {
+    max-height: 96%;
+    padding-block: 6px;
+  }
+  #story:not(.intro) article {
+    width: 90%;
+    margin-left: 5%;
+    background: #040e1bbf;
+  }
+  #story b {
+    font-size: 0.9em;
+  }
+  #story h2,
+  #story p,
+  #story .advice,
+  #story.failure p,
+  #story.intro p {
+    line-height: 1.5;
+    margin-block: 5px;
+  }
+  #story h2 {
+    font-size: 1.32em;
+  }
+  #story .result {
+    padding-block: 0.22em;
+  }
+  #story article button {
+    padding-block: 8px;
+  }
+  #story:not(.intro) button {
+    display: inline-block;
+    width: auto;
+    margin: 0 6px 0 0;
+    padding-inline: 9px;
   }
 }

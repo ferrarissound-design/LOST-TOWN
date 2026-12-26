@@ -1,4 +1,5 @@
-import { blocked, bushes, rooms, start, buildings } from './world.js'
+import { SHORT, duration } from './loop.js'
+import { blocked, bushes, rooms, start, buildings, phones } from './world.js'
 
 export const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y)
 export const building = (id) => buildings.find((b) => b.id === id)
@@ -10,7 +11,9 @@ export function sound(s, name) {
   if (s.events.length < 24) s.events.push(name)
 }
 export function noise(s, point, kind, r, ttl) {
-  s.noises.push({ x: point.x, y: point.y, kind, r, ttl })
+  const event = { x: point.x, y: point.y, kind, r, ttl }
+  s.noises.push(event)
+  return event
 }
 
 // Separate axes to slide along walls. Small substeps also cover cars at low fps.
@@ -86,6 +89,8 @@ export function changeRoom(s, id) {
   const p = s.player
   const door = building(id || p.room)
   const { x, y } = id ? rooms[id].exit : door
+  // Don't bounce out again if the player held Down while using the door.
+  p.waitForRelease = !!id && p.moving && p.facing.y > 0.35
   Object.assign(p, { x, y, room: id, moving: false, running: false, invulnerable: 2 })
   sound(s, 'door')
   noise(s, door, 'door', 54, 0.6)
@@ -124,16 +129,26 @@ export function travel(s, input, dt) {
   if (moving) p.facing = { x: input.x / length, y: input.y / length }
   p.running = moving && !!input.dash && !p.driving && !p.crouch && !p.wind
   const speed = p.driving ? 174 : p.crouch ? 35 : p.running ? 110 : 62
-  p.moving = moving && move(p, p.facing.x * dt * speed, p.facing.y * dt * speed, p.driving ? 13 : 5)
+  const stride = dt * speed * (input.tapScale ?? 1)
+  if (p.room) {
+    const exit = rooms[p.room].exit
+    if (!moving || p.facing.y <= 0.35) p.waitForRelease = false
+    else if (!p.waitForRelease && Math.abs(p.x - exit.x) <= 23 && p.y + p.facing.y * stride >= exit.y + 3) {
+      return changeRoom(s, null)
+    }
+  }
+  p.moving = moving && move(p, p.facing.x * stride, p.facing.y * stride, p.driving ? 13 : 5)
   if (!p.moving) p.running = false
 
   p.stamina = Math.max(0, Math.min(100, p.stamina + (p.running ? -14 : 10) * dt))
   if (!p.stamina) p.wind = true
   if (p.stamina >= 26) p.wind = false
-  p.hunger = Math.max(0, p.hunger - (p.running ? 0.47 : 0.24) * dt)
-  if (p.hunger === 0) p.hp = Math.max(0, p.hp - 0.8 * dt)
+  // Pre-1.1 saves have no duration and retain their original resource pacing.
+  const resourceTime = (dt * SHORT) / duration(s)
+  p.hunger = Math.max(0, p.hunger - (p.running ? 0.47 : 0.24) * resourceTime)
+  if (p.hunger === 0) p.hp = Math.max(0, p.hp - 0.8 * resourceTime)
   if (p.light && !p.driving && !p.hidden) {
-    p.battery = Math.max(0, p.battery - dt * 0.42)
+    p.battery = Math.max(0, p.battery - resourceTime * 0.42)
     if (!p.battery) {
       p.light = false
       toast(s, '懐中電灯の電池が切れた')
@@ -233,7 +248,7 @@ export function useItem(s, id) {
       p.armor = 3
       break
     case 'fuel': {
-      const car = s.cars.find((c) => !p.room && distance(p, c) <= 36)
+      const car = s.cars.find((c) => !p.room && distance(p, c) <= 42)
       if (!car) return toast(s, '車の近くで使おう')
       if (car.fuel >= 100) return toast(s, '満タンだ')
       car.fuel = 100
@@ -251,7 +266,7 @@ export function useItem(s, id) {
         can.y = y
       }
       if (distance(can, p) < 20) return toast(s, '目の前に障害物がある')
-      noise(s, can, 'lure', 240, 5)
+      s.noises.push({ ...can, fromX: p.x, fromY: p.y, kind: 'lure', r: 240, ttl: 5 })
       sound(s, 'lure')
       break
     }
@@ -269,32 +284,46 @@ export function useItem(s, id) {
   toast(s, items[id].name + ' を使った')
 }
 
-export function nearby(s) {
+export function nearby(s, extra = 0) {
   const p = s.player
   if (p.driving) return { label: '車を降りる', kind: 'car', point: s.cars[p.car] }
   if (p.hidden) return { label: '茂みを出る', kind: 'hide' }
   let nearest,
     best = Infinity
-  function offer(point, kind, label, radius = 25) {
+  function offer(point, kind, label, radius = 36) {
     const d = distance(p, point)
-    if (d <= radius && d < best) {
+    if (d <= radius + extra && d < best) {
       best = d
       nearest = { point, kind, label }
     }
   }
 
   if (p.room) {
-    offer(rooms[p.room].exit, 'exit', '外へ出る')
+    offer(rooms[p.room].exit, 'exit', '外へ出る', 40)
+    const phone = phones[p.room]
+    if (phone) offer(phone, 'phone', p.room === 'home' ? '留守番電話を聞く' : '内線電話を調べる', 42)
     for (const l of s.loot) if (!l.taken && l.room === p.room) offer(l, 'loot', '物資を入手')
-    if (p.room === 'school') offer(s.terminal, 'terminal', '校内放送設備を調べる')
+    if (p.room === 'school') offer(s.terminal, 'terminal', '校内放送設備を調べる', 42)
   } else {
-    for (const n of s.npcs) if (!n.rescued) offer(n, 'talk', n.name + 'と話す', 32)
-    for (const b of buildings) offer(b, 'enter', b.name + 'に入る', 22)
-    for (const b of bushes) offer(b, 'hide', '茂みに隠れる')
-    for (const c of s.cars) offer(c, 'car', '車に乗る', 32)
+    for (const n of s.npcs) if (!n.rescued) offer(n, 'talk', n.name + 'と話す', 42)
+    for (const b of buildings) offer(b, 'enter', b.name + 'に入る', 38)
+    for (const b of bushes) offer(b, 'hide', '茂みに隠れる', 28)
+    for (const c of s.cars) offer(c, 'car', '車に乗る', 42)
   }
   for (const a of s.anomalies) {
-    if (a.room === p.room) offer(a, 'scan', a.id === 'lab' ? '時空受信機を調べる' : '時空異常を調べる', 28)
+    if (a.room === p.room) offer(a, 'scan', a.id === 'lab' ? '時空受信機を調べる' : '時空異常を調べる', 42)
   }
   return nearest
+}
+
+// Give a direction only on a missed action. The standing prompt must always
+// describe an action the player can perform immediately.
+export function interactionHint(s) {
+  const near = nearby(s, 64)
+  if (!near?.point) return '目印や建物の入口に近づいて調べよう'
+  const dx = near.point.x - s.player.x
+  const dy = near.point.y - s.player.y
+  const vertical = Math.abs(dy) > Math.abs(dx) * 0.5 ? (dy > 0 ? '下' : '上') : ''
+  const horizontal = Math.abs(dx) > Math.abs(dy) * 0.5 ? (dx > 0 ? '右' : '左') : ''
+  return near.label + 'には、もう少し' + horizontal + vertical + 'へ'
 }

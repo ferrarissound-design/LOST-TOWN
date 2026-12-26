@@ -103,6 +103,8 @@ function forestFloor(c) {
   c.fillRect(0, 0, W, H)
 }
 
+// Record centres while painting the road so tremors always disturb real water.
+export const puddles = []
 function outdoors() {
   const c = surface(W, H)
   const { box, line, oval, label } = pen(c),
@@ -192,7 +194,9 @@ function outdoors() {
         for (let i = 0; i < 5; i++) {
           let X = x + 61 + random(211),
             Y = y - 19 + random(38)
-          oval(X, Y, 8 + random(11), 3 + random(2), '#36485b')
+          const radius = 8 + random(11)
+          puddles.push({ x: X, y: Y, radius })
+          oval(X, Y, radius, 3 + random(2), '#36485b')
           box(X - 9, Y - 1, 11, 1, '#546379')
           box(X + 3, Y + 1, 5, 1, '#6a7f89')
           for (let j = 0; j < 5; j++) {
@@ -203,6 +207,15 @@ function outdoors() {
           }
         }
       }
+    }
+  for (const x of avenues)
+    for (const y of streets.slice(0, -1)) {
+      const X = x + 12,
+        Y = y + 115
+      oval(X, Y, 10, 5, '#36485b')
+      oval(X - 2, Y + 4, 6, 4, '#36485b')
+      box(X - 6, Y - 2, 9, 1, '#546379')
+      puddles.push({ x: X, y: Y, radius: 10 })
     }
   for (let i = 0; i < 25500; i++) {
     const x = 250 + random(1420),
@@ -793,7 +806,10 @@ function city(queue, view, player) {
   for (const [x, y, w] of ruins) object(x, y - 12, w + 30, 110, 'ruin' + x, (c) => facade(c, 'ruin', w, x))
   for (const [type, x, y, w] of fixtures) {
     if (type === 'wreck') object(x, y, 68, 36, 'wreck' + (x % 3), (c) => wreck(c, x))
-    else object(x, y, w + (w % 2) + 22, 67, type + w, (c) => outdoorItem(c, type, w))
+    else {
+      const dx = type === 'vend' ? view.shudder || 0 : 0
+      object(x + dx, y, w + (w % 2) + 22, 67, type + w, (c) => outdoorItem(c, type, w))
+    }
   }
   for (const [x, y] of trees) {
     if (x + 36 < view.x || x - 36 > X || y + 6 < view.y || y - 88 > Y) continue
@@ -813,7 +829,7 @@ function city(queue, view, player) {
     const span = b.x - a.x
     object(
       a.x + span / 2,
-      a.y - 29,
+      a.y - 29 + (view.shudder || 0),
       span + (span % 2) + 8,
       40,
       'line' + span,
@@ -851,6 +867,40 @@ function shell(id, room) {
         box(x, y, 15, 15, R(5) ? '#14243e29' : '#9ea6a43f')
         box(x, y + 1, 15, 1, '#dfeeda20')
       }
+    }
+  }
+  if (id === 'store') {
+    // Reflections of the fluorescent tubes. One burst bottle, one toppled
+    // basket, then just a single set of muddy footprints to the exit.
+    for (const x of [28, 104, 181, 254, 294]) {
+      for (const y of [64, 112, 160]) {
+        if (x === 28 && y === 160) continue
+        for (const k of [0, 5]) {
+          box(x + k - 1, y, 5, 28, '#99e3e320')
+          box(x + k, y, 2, 25, k ? '#bbfff036' : '#bbfff078')
+          box(x + k, y + 4, 2, 4, '#3e64636e')
+          box(x + k, y + 16, 2, 1, '#4755576e')
+        }
+      }
+    }
+    for (let i = 0; i < 13; i++) oval(249 + R(28), 124 + R(16), 3 + R(8), 1 + R(4), '#3a302bbe')
+    for (let i = 0; i < 10; i++) {
+      const x = 240 + R(46),
+        y = 103 + R(40)
+      box(x, y, 5, 4, ink)
+      box(x + 1, y, 3, 3, i % 2 ? red : '#fbc784')
+      box(x, y - 1, 4, 1, silver)
+    }
+    box(260, 115, 23, 12, ink)
+    box(261, 116, 21, 9, '#933b34')
+    for (let k = 0; k < 5; k++) box(263 + k * 4, 118, 2, 6, '#53252d')
+    line(261, 115, 278, 107, black)
+    line(278, 107, 282, 115, black)
+    for (let i = 0; i < 11; i++) {
+      const x = 258 - i * 9,
+        y = 136 + i * 5 + (i % 2) * 6
+      box(x, y, 5, 2, '#292024b8')
+      box(x - 2, y + 2, 2, 2, '#37292aaf')
     }
   }
   if (id === 'lab') {
@@ -946,7 +996,7 @@ function shell(id, room) {
   return c.canvas
 }
 
-function furnishing(c, type, w, h) {
+function furnishing(c, type, w, h, aisle) {
   const { box, line, oval, label } = pen(c)
   const l = -w / 2
   const t = -h
@@ -1003,10 +1053,30 @@ function furnishing(c, type, w, h) {
     box(l + 2, t - 21, w - 4, 25, '#244442')
     label(0, t - 8, '避難者名簿　　 ３年２組', 11, chalk, w - 10)
   } else {
+    if (type === 'goods') {
+      // Aisle endcaps. Most of the stock is gone.
+      const R = rng(aisle * 512)
+      box(l, t - 15, w, h + 16, black)
+      box(l + 1, t - 14, w - 2, h + 12, dark)
+      for (let j = 0; j < 10; j++) {
+        const y = t - 13 + j * 7
+        box(l + 1, y, w - 2, 6, '#22303b')
+        for (let k = 2; k < w - 3; k += 5) {
+          if (R(100) < (aisle === 129 ? 88 : 60)) continue
+          box(l + k, y + 1, 4, 5, [silver, '#b39861', '#a34030'][R(3)])
+          box(l + k, y + 2, 3, 1, chalk)
+        }
+        box(l + 1, y + 6, w - 2, 1, steel)
+      }
+      box(l + 1, t - 15, w - 2, 1, silver)
+      box(l + 1, -14, w - 2, 13, '#4b5961')
+      box(l + 1, -12, w - 2, 10, aisle === 52 ? '#833b38' : '#175454')
+      label(0, -7, aisle === 52 ? '特売' : aisle === 129 ? '菓子' : '食品', 8, chalk, w - 3)
+      return
+    }
     const stock = ['#ddd0b0', '#b6543e', '#62889b', '#759261', '#dcc46d']
     const tech = type === 'rack' || type === 'server'
-    const tall = type !== 'goods'
-    const depth = tall ? 23 : 12
+    const depth = 23
     box(l, t - depth, w, h + depth, ink)
     box(l + 1, t - depth + 1, w - 2, h - 1, steel)
     for (let j = 0; j < h; j += 7) {
@@ -1040,7 +1110,24 @@ function furnishing(c, type, w, h) {
     }
     if (type === 'fridge') {
       box(l, -depth, w, depth, '#8abedf36')
-      for (let k = 2; k < w; k += 22) box(l + k, -depth, 2, depth, silver)
+      for (let k = 2; k < w - 6; k += 22) {
+        box(l + k, -depth, 2, depth, silver)
+        box(l + k + 2, -12, 1, 5, black)
+        if (w >= 200 && k % 4 === 2) {
+          box(l + k + 2, -depth, 19, depth, '#15222eac')
+          line(l + k + 3, -5, l + k + 13, -20, '#98e5ec44')
+          line(l + k + 4, -5, l + k + 14, -20, '#98e5ec44')
+        }
+      }
+      if (w >= 200) {
+        box(l, t - depth, w, 16, ink)
+        box(l + 1, t - depth + 1, w - 2, 13, '#26584d')
+        box(l + 1, t - depth + 12, w - 2, 2, '#e1a45e')
+        label(-68, t - depth + 7, 'お 弁 当', 9, cream, 55)
+        label(0, t - depth + 7, 'サンドイッチ', 9, cream, 60)
+        label(72, t - depth + 7, '飲　料', 9, cream, 50)
+        box(l + 1, t - depth + 15, w - 2, 2, '#ccfff3')
+      }
     }
   }
 }
@@ -1062,7 +1149,8 @@ export function scenery(queue, room, view, t, player = view.player) {
   if (!room) return city(queue, view, player)
   for (const [type, x, y, w, h] of rooms[room].items) {
     const width = w + (w % 2) + 6
-    const texture = sprite(type + w + 'x' + h, width, h + 35, (c) => furnishing(c, type, w, h))
+    const key = type + w + 'x' + h + (type === 'goods' ? '-' + x : '')
+    const texture = sprite(key, width, h + 35, (c) => furnishing(c, type, w, h, x))
     queue(y + h, (c) => {
       const alpha = c.globalAlpha
       if (player && player.y < y && player.y > y - 26 && player.x >= x && player.x < x + w)

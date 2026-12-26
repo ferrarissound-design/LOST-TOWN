@@ -1,16 +1,100 @@
 import { ground, scenery } from './scenery.js'
-import { rooms, lamps, ruins, buildings } from './world.js'
+import { announcement } from './tape.js'
+import { rooms, ruins, phones, fixtures } from './world.js'
 import { drawDino } from './beasts.js'
 import { clock, target } from './game.js'
-import { human, crate, vehicle, barricade } from './actors.js'
-import { distance } from './survival.js'
+import { human, crate, vehicle, barricade, telephone, emptyCan } from './actors.js'
+import { distance, nearby } from './survival.js'
+import { glow, footfall, wetPavement, fluorescent, nightLights } from './ambience.js'
 
-function glow(c, x, y, r, color) {
-  const g = c.createRadialGradient(x, y, 0, x, y, r)
-  g.addColorStop(0, color)
-  g.addColorStop(1, 'transparent')
-  c.fillStyle = g
-  c.fillRect(x - r, y - r, r * 2, r * 2)
+// The can's path and fading echo use the same five seconds as the AI's noise.
+function lure(c, a) {
+  const age = 5 - a.ttl
+  const progress = Math.min(1, age / 0.27)
+  const x = Math.round(a.x + (a.fromX - a.x) * (1 - progress))
+  const y = Math.round(a.y + (a.fromY - a.y) * (1 - progress))
+  c.save()
+  if (progress < 1) {
+    const height = Math.round(11 * (1 - progress) + Math.sin(progress * Math.PI) * 20)
+    c.fillStyle = '#0712227d'
+    c.fillRect(x - 4, y, 9, 2)
+    glow(c, x, y - height, 10, '#ffd97270')
+    emptyCan(c, x, y - height, progress * Math.PI * 3)
+  } else {
+    c.globalAlpha = Math.min(1, a.ttl)
+    const elapsed = Math.max(0, age - 0.27)
+    const phase = (elapsed % 0.76) / 0.76
+    const volume = Math.min(1, a.ttl / 3)
+    const bounce = elapsed < 0.21 ? Math.round(5 * Math.sin((elapsed * Math.PI) / 0.21)) : 0
+    c.globalCompositeOperation = 'lighter'
+    c.strokeStyle = 'rgba(255,212,111,' + volume * (1 - phase) + ')'
+    c.beginPath()
+    c.ellipse(x, y, 5 + phase * 23, 2 + phase * 10, 0, 0, Math.PI * 2)
+    c.stroke()
+    glow(c, x, y - 2, 22, 'rgba(255,163,56,' + volume * (1 - phase * 0.49) + ')')
+    c.globalCompositeOperation = 'source-over'
+    emptyCan(c, x, y - bounce, bounce * 0.12)
+    c.fillStyle = '#fff3b3'
+    for (const side of [-1, 1]) {
+      const dx = x + side * Math.round(7 + phase * 5)
+      c.fillRect(dx, y - 9, 1, 1)
+      c.fillRect(dx + side, y - 11, 1, 2)
+      c.fillRect(dx + side * 3, y - 6, 2, 1)
+    }
+  }
+  c.restore()
+}
+
+const [, speakerX, speakerY] = fixtures.find(([type]) => type === 'speaker')
+function speaker(c, pa, v) {
+  const { source, phase } = pa
+  const park = source.pa === 'park'
+  const x = park ? speakerX : source.x
+  const y = park ? speakerY - 48 : source.y - 28
+  if (!v.visible({ x, y }) || phase > 1.75) return
+  c.save()
+  const hue = park ? '#83ffdc' : '#ff7865'
+  glow(c, x, y, 26, hue + '4d')
+  c.strokeStyle = hue
+  for (const delay of [0, 0.39]) {
+    const dt = phase - delay
+    if (dt < 0 || dt > 1.36) continue
+    c.globalAlpha = (1 - dt / 1.36) * 0.88
+    for (const a of [0, Math.PI]) {
+      c.beginPath()
+      c.arc(x, y, 19 + Math.round(31 * dt), a - 0.39, a + 0.39)
+      c.stroke()
+    }
+  }
+  c.restore()
+}
+
+function deskPhone(c, s, phone) {
+  const { records, pendingCall } = s.memory
+  const lab = s.player.room === 'lab'
+  const ringing = lab
+    ? records.lab && records.park && !pendingCall
+    : !records.home || pendingCall?.loop < s.memory.loop
+  const lit = ringing && (s.time % 1.65 < 0.31 || (s.time % 1.65 > 0.42 && s.time % 1.65 < 0.72))
+  telephone(c, phone, lab, lit)
+  if (lit) {
+    glow(c, phone.x + 5, phone.y - 24, 15, '#ff4826d6')
+    c.fillStyle = '#ffcca2'
+    c.fillRect(phone.x + 5, phone.y - 24, 2, 1)
+  }
+}
+
+// Only the object which will actually respond to the interaction key gets lit.
+function interest(c, s) {
+  const focus = nearby(s)
+  if (!focus?.point || s.player.driving) return
+  const { x, y } = focus.point
+  const offset = { phone: -18, car: -10, talk: -9, enter: -16, hide: -11, exit: 7 }
+  c.save()
+  c.globalCompositeOperation = 'lighter'
+  c.globalAlpha = 0.7 + 0.25 * Math.sin(s.time * 4)
+  glow(c, x, y + (offset[focus.kind] ?? -5), 19, '#affff979')
+  c.restore()
 }
 
 function fire(c, x, y, t) {
@@ -79,14 +163,9 @@ function atmosphere(c, v, s, night) {
   c.fillRect(x, y, w, h)
   c.globalCompositeOperation = 'lighter'
   if (!p.room) {
-    for (const lamp of lamps) {
-      const top = lamp.top
-      if (!v.visible(lamp)) continue
-      glow(c, top.x, lamp.y, 46, 'rgba(255,164,61,' + night * 0.3 + ')')
-      glow(c, top.x, top.y, 13, 'rgba(255,212,130,' + night * 0.55 + ')')
-    }
-    for (const b of buildings)
-      if (v.visible(b)) glow(c, b.x, b.y - 13, 22, 'rgba(242,165,56,' + night * 0.2 + ')')
+    nightLights(c, v, t, night)
+  } else if (p.room === 'store') {
+    fluorescent(c, t)
   }
   if ((p.light || p.driving) && !p.hidden) {
     const r = p.driving ? 130 : 85
@@ -163,6 +242,7 @@ export function render(c, s, shake = 0) {
   const x = origin(p.x, room?.w, w),
     y = origin(p.y, room?.h, h)
   const v = {
+    ...footfall(s),
     x,
     y,
     w,
@@ -174,7 +254,13 @@ export function render(c, s, shake = 0) {
   c.fillStyle = '#060c16'
   c.fillRect(0, 0, w, h)
   c.translate(-x, -y)
+  const night = p.room
+    ? p.room === 'store'
+      ? 0.78
+      : 0.38
+    : Math.max(0, Math.min(1, (-Math.cos(((clock(s) - 720) * Math.PI) / 720) + 0.15) * 2))
   ground(c, p.room, v, t)
+  if (!p.room) wetPavement(c, v, t, night)
   footprints(c, p, t)
   const layers = []
   const queue = (z, draw) => layers.push({ z, draw })
@@ -189,14 +275,12 @@ export function render(c, s, shake = 0) {
     s.npcs.forEach((n, i) => {
       if (v.visible(n) && !n.rescued) queue(n.y, () => human(c, n, t, i + 1))
     })
+    // A broadcast also attracts predators but has no physical projectile.
     for (const a of s.noises)
-      if (a.kind === 'lure') {
-        c.strokeStyle = '#ffda6c'
-        c.beginPath()
-        c.arc(a.x, a.y, 20 - (a.ttl % 1) * 16, 0, Math.PI * 2)
-        c.stroke()
-      }
+      if (a.kind === 'lure' && a.fromX != null && a.fromY != null) queue(a.y, () => lure(c, a))
   } else {
+    const phone = phones[p.room]
+    if (phone) queue(phone.y + 6, () => deskPhone(c, s, phone))
     if (p.room === 'school') {
       crate(c, s.terminal.x, s.terminal.y, true)
       s.npcs.forEach((n, i) => {
@@ -209,9 +293,6 @@ export function render(c, s, shake = 0) {
   }
   queue(p.y, () => human(c, p, t))
   layers.sort((a, b) => a.z - b.z).forEach((layer) => layer.draw(c))
-  const night = p.room
-    ? 0.38
-    : Math.max(0, Math.min(1, (-Math.cos(((clock(s) - 720) * Math.PI) / 720) + 0.15) * 2))
   c.save()
   if (room) {
     c.beginPath()
@@ -219,6 +300,9 @@ export function render(c, s, shake = 0) {
     c.clip()
   }
   atmosphere(c, v, s, night)
+  const pa = !room && announcement(s)
+  if (pa) speaker(c, pa, v)
+  interest(c, s)
   c.restore()
   for (const a of s.anomalies) if (a.room === p.room && v.visible(a)) beacon(c, a, t)
   if (!p.room) {
