@@ -1,8 +1,10 @@
 import { blocked, bushes, rooms, start, buildings } from './world.js'
 
 export const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y)
-export const building = id => buildings.find(b => b.id === id)
-export const toast = (s, text) => { s.toast = { text, ttl: 3 } }
+export const building = (id) => buildings.find((b) => b.id === id)
+export const toast = (s, text) => {
+  s.toast = { text, ttl: 3 }
+}
 export function sound(s, name) {
   // Avoid unbounded growth if audio is disabled or the simulation runs headless.
   if (s.events.length < 24) s.events.push(name)
@@ -14,7 +16,8 @@ export function noise(s, point, kind, r, ttl) {
 // Separate axes to slide along walls. Small substeps also cover cars at low fps.
 export function move(body, dx, dy, r = 5) {
   const steps = Math.ceil(Math.max(Math.abs(dx), Math.abs(dy)) / 4)
-  const x = body.x, y = body.y
+  const x = body.x,
+    y = body.y
   for (let i = 0; i < steps; i++) {
     if (!blocked(body.x + dx / steps, body.y, body.room, r)) body.x += dx / steps
     if (!blocked(body.x, body.y + dy / steps, body.room, r)) body.y += dy / steps
@@ -24,16 +27,35 @@ export function move(body, dx, dy, r = 5) {
 
 export function newPlayer() {
   return {
-    ...start, room: null, facing: { x: 0, y: 1 }, moving: false, running: false,
-    hidden: false, crouch: false, driving: false, car: -1, footsteps: 0,
-    hp: 100, stamina: 100, hunger: 100, armor: 0, invulnerable: 4,
-    light: true, battery: 100,
+    ...start,
+    room: null,
+    facing: { x: 0, y: 1 },
+    moving: false,
+    running: false,
+    hidden: false,
+    crouch: false,
+    driving: false,
+    car: -1,
+    footsteps: 0,
+    hp: 100,
+    stamina: 100,
+    hunger: 100,
+    armor: 0,
+    invulnerable: 4,
+    light: true,
+    battery: 100,
   }
 }
 
 export function newCars() {
-  return [[451, 710, 42], [1460, 1145, 10]].map(([x, y, fuel]) => ({
-    x, y, fuel, facing: { x: 1, y: 0 },
+  return [
+    [451, 710, 42],
+    [1460, 1145, 10],
+  ].map(([x, y, fuel]) => ({
+    x,
+    y,
+    fuel,
+    facing: { x: 1, y: 0 },
   }))
 }
 
@@ -66,7 +88,7 @@ export function changeRoom(s, id) {
   const { x, y } = id ? rooms[id].exit : door
   Object.assign(p, { x, y, room: id, moving: false, running: false, invulnerable: 2 })
   sound(s, 'door')
-  noise(s, door, 'door', 54, .6)
+  noise(s, door, 'door', 54, 0.6)
   toast(s, id ? door.name : '三枝市')
 }
 
@@ -75,17 +97,17 @@ export function damage(s, amount) {
   if (p.invulnerable > 0 || p.hidden || p.room) return
   // Coalesce bites from the same pack, and keep the notebook bounded across loops.
   const marks = s.memory.dangers
-  if (!marks.some(m => distance(m, p) < 56)) {
-    marks.push({x:Math.round(p.x), y:Math.round(p.y), loop:s.memory.loop})
+  if (!marks.some((m) => distance(m, p) < 56)) {
+    marks.push({ x: Math.round(p.x), y: Math.round(p.y), loop: s.memory.loop })
     if (marks.length > 12) marks.shift()
   }
   let fraction = 1
   if (p.driving) {
-    fraction = .25
+    fraction = 0.25
     const car = s.cars[p.car]
     car.fuel = Math.max(0, car.fuel - 4)
   } else if (p.armor > 0) {
-    fraction = .3
+    fraction = 0.3
     p.armor--
     toast(s, '防護服が衝撃を吸収した　残り ' + p.armor + ' 回')
   }
@@ -98,7 +120,7 @@ export function travel(s, input, dt) {
   const p = s.player
   p.invulnerable = Math.max(0, p.invulnerable - dt)
   const length = Math.hypot(input.x, input.y)
-  const moving = length > .08 && !p.hidden
+  const moving = length > 0.08 && !p.hidden
   if (moving) p.facing = { x: input.x / length, y: input.y / length }
   p.running = moving && !!input.dash && !p.driving && !p.crouch && !p.wind
   const speed = p.driving ? 174 : p.crouch ? 35 : p.running ? 110 : 62
@@ -108,10 +130,10 @@ export function travel(s, input, dt) {
   p.stamina = Math.max(0, Math.min(100, p.stamina + (p.running ? -14 : 10) * dt))
   if (!p.stamina) p.wind = true
   if (p.stamina >= 26) p.wind = false
-  p.hunger = Math.max(0, p.hunger - (p.running ? .47 : .24) * dt)
-  if (p.hunger === 0) p.hp = Math.max(0, p.hp - .8 * dt)
+  p.hunger = Math.max(0, p.hunger - (p.running ? 0.47 : 0.24) * dt)
+  if (p.hunger === 0) p.hp = Math.max(0, p.hp - 0.8 * dt)
   if (p.light && !p.driving && !p.hidden) {
-    p.battery = Math.max(0, p.battery - dt * .42)
+    p.battery = Math.max(0, p.battery - dt * 0.42)
     if (!p.battery) {
       p.light = false
       toast(s, '懐中電灯の電池が切れた')
@@ -122,19 +144,19 @@ export function travel(s, input, dt) {
   if (p.driving) {
     const car = s.cars[p.car]
     Object.assign(car, { x: p.x, y: p.y, facing: p.facing })
-    car.fuel = Math.max(0, car.fuel - (p.moving ? 1.25 : .2) * dt)
+    car.fuel = Math.max(0, car.fuel - (p.moving ? 1.25 : 0.2) * dt)
     if (p.footsteps <= 0) {
-      noise(s, p, 'car', 300, .5)
-      p.footsteps = .45
+      noise(s, p, 'car', 300, 0.5)
+      p.footsteps = 0.45
     }
     if (!car.fuel) {
       toggleCar(s, car)
       toast(s, '燃料切れ。ガソリンスタンドで燃料缶を探そう')
     }
   } else if (p.moving && p.footsteps <= 0) {
-    p.footsteps = p.running ? .19 : p.crouch ? .52 : .34
+    p.footsteps = p.running ? 0.19 : p.crouch ? 0.52 : 0.34
     sound(s, 'step')
-    if (!p.room && !p.crouch) noise(s, p, 'step', p.running ? 132 : 32, .3)
+    if (!p.room && !p.crouch) noise(s, p, 'step', p.running ? 132 : 32, 0.3)
   }
 }
 
@@ -162,7 +184,10 @@ const household = ['food', 'water', 'lure', 'board', 'battery', 'med']
 
 export function newLoot() {
   return buildings.map(({ id }, i) => ({
-    id, room: id, ...rooms[id].loot, taken: false,
+    id,
+    room: id,
+    ...rooms[id].loot,
+    taken: false,
     contents: { ...(supplies[id] || { [household[i % household.length]]: 2 }) },
   }))
 }
@@ -208,7 +233,7 @@ export function useItem(s, id) {
       p.armor = 3
       break
     case 'fuel': {
-      const car = s.cars.find(c => !p.room && distance(p, c) <= 36)
+      const car = s.cars.find((c) => !p.room && distance(p, c) <= 36)
       if (!car) return toast(s, '車の近くで使おう')
       if (car.fuel >= 100) return toast(s, '満タンだ')
       car.fuel = 100
@@ -219,7 +244,8 @@ export function useItem(s, id) {
       const can = { x: p.x, y: p.y }
       // Stop before walls instead of throwing through buildings.
       for (let i = 0; i < 53; i++) {
-        const x = can.x + p.facing.x * 2, y = can.y + p.facing.y * 2
+        const x = can.x + p.facing.x * 2,
+          y = can.y + p.facing.y * 2
         if (blocked(x, y, null, 1)) break
         can.x = x
         can.y = y
@@ -231,11 +257,12 @@ export function useItem(s, id) {
     }
     case 'board':
       if (p.room || p.hidden || p.driving) return toast(s, '屋外で車から降りて使おう')
-      if (s.barricades.some(b => b.hp > 0 && distance(p, b) < 24)) return toast(s, '少し離れて置こう')
+      if (s.barricades.some((b) => b.hp > 0 && distance(p, b) < 24)) return toast(s, '少し離れて置こう')
       s.barricades.push({ x: p.x, y: p.y, hp: 3 })
-      noise(s, p, 'door', 80, .6)
+      noise(s, p, 'door', 80, 0.6)
       break
-    default: return
+    default:
+      return
   }
   s.inventory[id]--
   sound(s, 'pickup')
@@ -246,7 +273,8 @@ export function nearby(s) {
   const p = s.player
   if (p.driving) return { label: '車を降りる', kind: 'car', point: s.cars[p.car] }
   if (p.hidden) return { label: '茂みを出る', kind: 'hide' }
-  let nearest, best = Infinity
+  let nearest,
+    best = Infinity
   function offer(point, kind, label, radius = 25) {
     const d = distance(p, point)
     if (d <= radius && d < best) {

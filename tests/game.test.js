@@ -7,14 +7,17 @@ import { pathTo } from '../src/routes.js'
 
 const idle = { x: 0, y: 0 }
 const east = { x: 1, y: 0 }
-const interact = s => act(s, 'interact')
+const interact = (s) => act(s, 'interact')
 const choose = (s, action) => {
-  assert.ok(s.dialog?.choices.some(c => c.action === action), action + ' not offered')
+  assert.ok(
+    s.dialog?.choices.some((c) => c.action === action),
+    action + ' not offered',
+  )
   act(s, action)
 }
 const place = (s, point) => Object.assign(s.player, { x: point.x, y: point.y, room: point.room || null })
 function tick(s, seconds, input = idle) {
-  for (let i = 0; i < Math.round(seconds * 30); i++) step(s, input, 1/30)
+  for (let i = 0; i < Math.round(seconds * 30); i++) step(s, input, 1 / 30)
 }
 function quietTown() {
   const s = createGame()
@@ -25,7 +28,7 @@ function quietTown() {
 test('movement normalizes diagonal input, slides along walls and prevents tunnelling', () => {
   const s = quietTown()
   tick(s, 1, { x: 1, y: 1 })
-  assert.ok(Math.abs(distance(start, s.player) - 62) < .01)
+  assert.ok(Math.abs(distance(start, s.player) - 62) < 0.01)
   place(s, start)
   move(s.player, 25, -200)
   assert.ok(s.player.x > start.x + 24)
@@ -35,11 +38,11 @@ test('movement normalizes diagonal input, slides along walls and prevents tunnel
 
 test('dash uses stamina and makes noise, crouch is silent, bushes prevent moving and damage', () => {
   const s = quietTown()
-  tick(s, .5, { ...east, dash: true })
+  tick(s, 0.5, { ...east, dash: true })
   assert.ok(s.player.stamina < 100)
   assert.equal(s.noises.at(-1).r, 132)
   act(s, 'crouch')
-  tick(s, .8, { ...east, dash: true })
+  tick(s, 0.8, { ...east, dash: true })
   assert.equal(s.player.running, false)
   assert.equal(s.noises.length, 0)
   place(s, bushes[0])
@@ -70,7 +73,7 @@ test('all doors, exits and supply points are accessible; opening a cache twice n
     interact(s)
     if (s.dialog) choose(s, 'close')
     const inventory = { ...s.inventory }
-    assert.equal(s.loot.find(l => l.id === b.id).taken, true)
+    assert.equal(s.loot.find((l) => l.id === b.id).taken, true)
     interact(s)
     assert.deepEqual(s.inventory, inventory)
     place(s, { ...room.exit, room: b.id })
@@ -118,8 +121,8 @@ test('driving, fuel, automatic exit and refuelling', () => {
   assert.ok(car.x > 600)
   assert.equal(s.player.x, car.x)
   assert.equal(s.noises.at(-1).kind, 'car')
-  car.fuel = .1
-  tick(s, .2, east)
+  car.fuel = 0.1
+  tick(s, 0.2, east)
   assert.equal(s.player.driving, false)
   s.inventory.fuel = 1
   act(s, 'use:fuel')
@@ -129,7 +132,7 @@ test('driving, fuel, automatic exit and refuelling', () => {
 test('residents gather extra supplies, call for help and seek shelter on their own', () => {
   const s = quietTown()
   tick(s, 100)
-  assert.ok(s.npcs.every(n => n.called && n.gathered))
+  assert.ok(s.npcs.every((n) => n.called && n.gathered))
   const clerk = s.npcs[0]
   place(s, clerk)
   interact(s)
@@ -149,10 +152,10 @@ test('a resident flees an approaching carnivore', () => {
   const d = s.dinos[0]
   Object.assign(d, { x: n.x - 65, y: n.y })
   const x = n.x
-  tick(s, .2)
+  tick(s, 0.2)
   assert.equal(n.state, 'flee')
   assert.ok(n.x > x)
-  assert.ok(s.noises.some(noise => noise.kind === 'scream'))
+  assert.ok(s.noises.some((noise) => noise.kind === 'scream'))
 })
 
 test('save round-trip preserves play state, including AI decisions and dialogue', () => {
@@ -177,7 +180,10 @@ function scan(s, index) {
   assert.ok(s.dialog)
 }
 function save(s, id) {
-  place(s, s.npcs.find(n => n.id === id))
+  place(
+    s,
+    s.npcs.find((n) => n.id === id),
+  )
   interact(s)
   choose(s, 'save:' + id)
 }
@@ -199,11 +205,11 @@ test('rewind resets the world but keeps evidence; prior contacts enable early br
   assert.equal(s.barricades.length, 0)
   assert.equal(s.inventory.med, 1)
   assert.equal(s.player.hp, 100)
-  assert.ok(!s.npcs.some(n => n.rescued))
+  assert.ok(!s.npcs.some((n) => n.rescued))
   place(s, terminal)
   interact(s)
   choose(s, 'broadcast')
-  assert.ok(s.npcs.find(n => n.id === 'nurse').rescued)
+  assert.ok(s.npcs.find((n) => n.id === 'nurse').rescued)
 })
 
 test('five endings require their respective decisions and persist across restarts', () => {
@@ -231,7 +237,7 @@ test('five endings require their respective decisions and persist across restart
   choose(s, 'end:rescue')
   act(s, 'again')
   s.player.hp = 0
-  step(s, idle, 1/30)
+  step(s, idle, 1 / 30)
   assert.equal(s.ending.id, 'failure')
   act(s, 'again')
   assert.match(objective(s), /阻止/)
@@ -249,7 +255,7 @@ function followGuidance(s) {
   assert.ok(route.length > 0)
   for (const point of route) {
     for (let i = 0; i < 600 && distance(point, s.player) > 1.1; i++) {
-      step(s, { x: point.x - s.player.x, y: point.y - s.player.y }, 1/30)
+      step(s, { x: point.x - s.player.x, y: point.y - s.player.y }, 1 / 30)
     }
     assert.ok(distance(point, s.player) <= 1.1)
   }
@@ -278,16 +284,16 @@ test('normal movement from home to the true ending through a complete rewind', (
   assert.equal(s.memory.loop, 2)
 })
 
-test('full 12-minute cycle keeps simulation data bounded and ends in collapse', t => {
+test('full 12-minute cycle keeps simulation data bounded and ends in collapse', (t) => {
   const s = createGame()
-  assert.equal(clock(s), 22*60+17)
+  assert.equal(clock(s), 22 * 60 + 17)
   interact(s)
   assert.equal(s.player.room, 'home')
   const before = performance.now()
   tick(s, 330)
   act(s, 'use:food')
   tick(s, 390.1)
-  t.diagnostic('21603 simulation steps in ' + Math.round(performance.now()-before) + ' ms')
+  t.diagnostic('21603 simulation steps in ' + Math.round(performance.now() - before) + ' ms')
   assert.equal(s.ending.id, 'failure')
   assert.ok(s.time >= 720)
   assert.ok(JSON.stringify(s).length < 100000)
@@ -303,7 +309,7 @@ test('diary transcriptions persist, while the supply cache resets', () => {
   act(s, 'rewind')
   choose(s, 'confirm')
   assert.match(s.memory.records.home, /明日/)
-  assert.ok(!s.loot.find(l => l.id === 'home').taken)
+  assert.ok(!s.loot.find((l) => l.id === 'home').taken)
   place(s, { ...rooms.home.loot, room: 'home' })
   interact(s)
   assert.equal(s.dialog, null)
@@ -315,10 +321,13 @@ test('saving while driving or during evacuation preserves all numeric values and
   place(s, s.cars[0])
   interact(s)
   tick(s, 2, east)
-  const roundTrip = state => JSON.parse(JSON.stringify(state, (key, value) => {
-    if (typeof value === 'number') assert.ok(Number.isFinite(value), key)
-    return value
-  }))
+  const roundTrip = (state) =>
+    JSON.parse(
+      JSON.stringify(state, (key, value) => {
+        if (typeof value === 'number') assert.ok(Number.isFinite(value), key)
+        return value
+      }),
+    )
   let restored = roundTrip(s)
   for (const state of [s, restored]) {
     tick(state, 1, { x: 0, y: 1 })
@@ -345,7 +354,7 @@ test('preventing transfer requires evidence prepared before the current loop', (
   }
   place(s, terminal)
   interact(s)
-  assert.ok(!s.dialog.choices.some(c => c.action === 'end:true'))
+  assert.ok(!s.dialog.choices.some((c) => c.action === 'end:true'))
   assert.match(s.dialog.text, /巻き戻そう/)
   choose(s, 'close')
   act(s, 'rewind')
@@ -358,27 +367,27 @@ test('preventing transfer requires evidence prepared before the current loop', (
 
 test('attack sites persist as bounded, deduplicated warnings across loops', () => {
   const s = quietTown()
-  for(let i=0;i<20;i++){
-    s.player.x=90+i*80
-    s.player.invulnerable=0
-    damage(s,1)
+  for (let i = 0; i < 20; i++) {
+    s.player.x = 90 + i * 80
+    s.player.invulnerable = 0
+    damage(s, 1)
   }
-  s.player.invulnerable=0
-  damage(s,1)
-  act(s,'rewind')
-  choose(s,'confirm')
-  assert.equal(s.memory.dangers.length,12)
-  assert.equal(s.memory.dangers.at(-1).x,1610)
-  assert.equal(s.memory.dangers.at(-1).loop,1)
-  assert.equal(s.player.hp,100)
+  s.player.invulnerable = 0
+  damage(s, 1)
+  act(s, 'rewind')
+  choose(s, 'confirm')
+  assert.equal(s.memory.dangers.length, 12)
+  assert.equal(s.memory.dangers.at(-1).x, 1610)
+  assert.equal(s.memory.dangers.at(-1).loop, 1)
+  assert.equal(s.player.hp, 100)
 })
 
 test('the notebook remembers nearby animals across a rewind', () => {
   const s = createGame()
   place(s, s.dinos[0])
-  tick(s,.2)
-  assert.equal(s.memory.sightings.rex,true)
-  act(s,'rewind')
-  choose(s,'confirm')
-  assert.equal(s.memory.sightings.rex,true)
+  tick(s, 0.2)
+  assert.equal(s.memory.sightings.rex, true)
+  act(s, 'rewind')
+  choose(s, 'confirm')
+  assert.equal(s.memory.sightings.rex, true)
 })

@@ -7,7 +7,7 @@ const columns = Math.floor(W / unit)
 const rows = Math.floor(H / unit)
 const size = columns * rows
 const terrain = new Uint8Array(size)
-const coords = i => ({ x: (i % columns) * unit, y: Math.floor(i / columns) * unit })
+const coords = (i) => ({ x: (i % columns) * unit, y: Math.floor(i / columns) * unit })
 function walkable(i) {
   if (i < 0 || i >= size) return false
   if (!terrain[i]) {
@@ -20,8 +20,16 @@ function walkable(i) {
 function nearest(x, y) {
   const i = Math.round(x / unit) + Math.round(y / unit) * columns
   if (walkable(i)) return i
-  return [i-1, i+1, i-columns, i+columns, i-columns-1, i-columns+1,
-    i+columns-1, i+columns+1].find(walkable)
+  return [
+    i - 1,
+    i + 1,
+    i - columns,
+    i + columns,
+    i - columns - 1,
+    i - columns + 1,
+    i + columns - 1,
+    i + columns + 1,
+  ].find(walkable)
 }
 
 export function pathTo(body, tx, ty) {
@@ -32,10 +40,11 @@ export function pathTo(body, tx, ty) {
   const queue = new Int32Array(size)
   parent[start] = start
   queue[0] = start
-  let front = 0, tail = 1
+  let front = 0,
+    tail = 1
   while (front < tail && !parent[end]) {
     const i = queue[front++]
-    for (const neighbor of [i-1, i+1, i-columns, i+columns]) {
+    for (const neighbor of [i - 1, i + 1, i - columns, i + columns]) {
       if (parent[neighbor] || !walkable(neighbor)) continue
       parent[neighbor] = i
       queue[tail++] = neighbor

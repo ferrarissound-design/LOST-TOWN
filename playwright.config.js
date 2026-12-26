@@ -1,4 +1,4 @@
-import {defineConfig} from '@playwright/test'
+import { defineConfig } from '@playwright/test'
 
 export default defineConfig({
   testDir: './tests',
@@ -6,11 +6,11 @@ export default defineConfig({
   workers: 1,
   use: {
     baseURL: 'http://127.0.0.1:4173',
-    launchOptions: {executablePath: process.env.CHROMIUM_PATH},
+    launchOptions: { executablePath: process.env.CHROMIUM_PATH },
   },
   webServer: {
     command: 'node server.js',
     port: 4173,
     reuseExistingServer: !process.env.CI,
-  }
+  },
 })
