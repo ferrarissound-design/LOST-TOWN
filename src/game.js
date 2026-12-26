@@ -16,6 +16,8 @@ export function createGame(previous) {
   const memory = {
     loop: (previous?.loop || 0) + 1,
     records: { ...previous?.records },
+    dangers: [...(previous?.dangers || [])],
+    sightings: {...previous?.sightings},
     endings: [...(previous?.endings || [])],
   }
   return {
@@ -99,5 +101,11 @@ export function step(s, input, dt) {
   travel(s, input, dt)
   updateDinos(s, dt, amount => damage(s, amount))
   updateResidents(s, dt)
+  if (!s.player.room) {
+    for (const d of s.dinos) {
+      if (d.gone || s.memory.sightings[d.type]) continue
+      if (Math.hypot(d.x-s.player.x,d.y-s.player.y)<110) s.memory.sightings[d.type]=true
+    }
+  }
   if (s.player.hp <= 0 || s.time >= 720) finish(s, 'failure')
 }

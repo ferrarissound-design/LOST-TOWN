@@ -355,3 +355,30 @@ test('preventing transfer requires evidence prepared before the current loop', (
   choose(s, 'end:true')
   assert.equal(s.ending.id, 'true')
 })
+
+test('attack sites persist as bounded, deduplicated warnings across loops', () => {
+  const s = quietTown()
+  for(let i=0;i<20;i++){
+    s.player.x=90+i*80
+    s.player.invulnerable=0
+    damage(s,1)
+  }
+  s.player.invulnerable=0
+  damage(s,1)
+  act(s,'rewind')
+  choose(s,'confirm')
+  assert.equal(s.memory.dangers.length,12)
+  assert.equal(s.memory.dangers.at(-1).x,1610)
+  assert.equal(s.memory.dangers.at(-1).loop,1)
+  assert.equal(s.player.hp,100)
+})
+
+test('the notebook remembers nearby animals across a rewind', () => {
+  const s = createGame()
+  place(s, s.dinos[0])
+  tick(s,.2)
+  assert.equal(s.memory.sightings.rex,true)
+  act(s,'rewind')
+  choose(s,'confirm')
+  assert.equal(s.memory.sightings.rex,true)
+})

@@ -10,6 +10,8 @@ export function read(slot='save'){
       !Number.isInteger(value.memory.loop)||!value.memory.records||
       !Object.keys(value.inventory).every(k=>Object.hasOwn(items,k))||
       !['dinos','events','npcs','loot','cars','anomalies','noises','barricades'].every(k=>Array.isArray(value[k])))return null
+    value.memory.dangers??=[]
+    value.memory.sightings??={}
     return value
   } catch { return null }
 }

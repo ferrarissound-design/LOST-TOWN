@@ -73,6 +73,12 @@ export function changeRoom(s, id) {
 export function damage(s, amount) {
   const p = s.player
   if (p.invulnerable > 0 || p.hidden || p.room) return
+  // Coalesce bites from the same pack, and keep the notebook bounded across loops.
+  const marks = s.memory.dangers
+  if (!marks.some(m => distance(m, p) < 56)) {
+    marks.push({x:Math.round(p.x), y:Math.round(p.y), loop:s.memory.loop})
+    if (marks.length > 12) marks.shift()
+  }
   let fraction = 1
   if (p.driving) {
     fraction = .25

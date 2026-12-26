@@ -1,4 +1,5 @@
 import {letter, storm} from './title.js'
+import {epilogue} from './epilogue.js'
 import {render} from './render.js'
 import {createGame, act, step} from './game.js'
 import {distance} from './survival.js'
@@ -9,7 +10,7 @@ import {$, initHUD, quick, hud, showPanel, showStory} from './ui.js'
 
 const settings={sound:true,crt:false,shake:!matchMedia('(prefers-reduced-motion:reduce)').matches,...read('settings')}
 const ctx=$('scene').getContext('2d',{alpha:false})
-let state=null,page='',mode='title',last=0,auto=0,rumble=0,roar=0,shake=0
+let closing, state=null,page='',mode='title',last=0,auto=0,rumble=0,roar=0,shake=0
 let notification='',expires=0
 const playing=()=>mode==='play'&&!page
 const buttons=()=>[...document.querySelectorAll((page?'#panel >':mode==='title'?'#menu':'#story')+' button:not(:disabled)')]
@@ -28,12 +29,14 @@ function options(){
 }
 function panel(id=''){
   page=id
+  for(const key of ['title','hud','quick','story'])$(key).inert=!!page
   reset()
   showPanel(id,state,settings)
   select(buttons()[0])
 }
 function screen(id){
   mode=id
+  closing=null
   $('scene').hidden=$('hud').hidden=id!=='play'
   $('quick').hidden=$('title').hidden=id!=='title'
   $('story').hidden=true
@@ -44,6 +47,8 @@ function screen(id){
     render(ctx,state)
     hud(state,'')
   }else showStory(state.ending)
+  if(id==='end')closing=epilogue(state)
+  if(id==='play'){rumble=state.time;roar=state.time+6;shake=0}
   expires=0
   panel()
 }
@@ -58,6 +63,7 @@ function save(show=false){
   return ok
 }
 function flash(color='#8fffee'){
+  if(!settings.shake)return
   $('flash').animate([{background:color,opacity:.76},{background:color,opacity:0}],{duration:720})
 }
 function drain(){
@@ -92,7 +98,7 @@ function run(action){
   }
   if(action==='back'||(page===action&&['map','bag'].includes(action))){
     if(!page)return
-    if(page==='dialog')act(state,'close')
+    if(page==='dialog'){act(state,'close');save()}
     return panel(mode==='play'&&['settings','help','records'].includes(page)?'pause':'')
   }
   if(page==='dialog'&&!state.dialog.choices.some(a=>a.action===action))return
@@ -126,10 +132,11 @@ function run(action){
       if(state.dialog)panel('dialog')
       return
     case 'save':save(true);return
-    case 'return':save();screen('title');return
+    case 'return':if(save())screen('title');else panel('discard');return
+    case 'discard':screen('title');return
   }
   if(!state)return
-  panel()
+  if(page)panel()
   const loop=state.memory.loop
   act(state,action)
   if(loop!==state.memory.loop)screen('play')
@@ -157,13 +164,14 @@ function danger(){
     }
   }
   $('hud').classList.toggle('danger',danger||p.hp<25)
-  return danger?'追跡中！':''
+  return danger?'追跡中！':!p.room&&state.memory.dangers.some(m=>m.loop<state.memory.loop&&distance(m,p)<75)?'襲撃の記憶':''
 }
 
 let drawTime=0,ambientLevel=0
 function frame(now){
   const elapsed=Math.min(.1,(now-last)/1000)
   last=now
+  if(closing&&now-drawTime>50){closing(now/1000);drawTime=now}
   if(mode==='title'&&now-drawTime>41){
     storm($('weather'),now/1000)
     drawTime=now

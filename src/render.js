@@ -99,18 +99,18 @@ function atmosphere(c,v,s,night){
   }
 }
 
-let tracks=[],lastStep=0
+let tracks=[],lastStep=0,foot=1
 function footprints(c,p,t){
   if(lastStep>t){tracks=[];lastStep=0}
   if(p.moving&&!p.driving&&t-lastStep>.22){
-    tracks.push({x:Math.round(p.x),y:Math.round(p.y),room:p.room,time:t})
-    lastStep=t
+    tracks.push({x:Math.round(p.x),y:Math.round(p.y),room:p.room,time:t,side:foot})
+    foot=-foot;lastStep=t
   }
   tracks=tracks.filter(q=>t-q.time<4)
-  tracks.forEach((q,i)=>{
+  tracks.forEach(q=>{
     if(q.room!==p.room)return
     c.fillStyle='rgba(3,11,20,'+(.5-(t-q.time)/8)+')'
-    c.fillRect(q.x+(i%2?2:-2),q.y,2,3)
+    c.fillRect(q.x+2*q.side,q.y,2,3)
   })
 }
 
@@ -118,7 +118,13 @@ export function render(c,s,shake=0){
   const {player:p,time:t}=s
   const w=c.canvas.width,h=c.canvas.height
   const offset=()=>Math.random()*shake*2-shake
-  const x=Math.round(p.x-w/2+offset()),y=Math.round(p.y-h/2+offset())
+  // Keep a small room centred even when the player stands at the exit.
+  const room=rooms[p.room]
+  const origin=(pos,extent,size)=>Math.round(
+    !room?pos-size/2+offset():extent<size*.8?(extent-size)/2:
+    Math.max(-size*.1,Math.min(pos-size/2,extent-size*.9))
+  )
+  const x=origin(p.x,room?.w,w), y=origin(p.y,room?.h,h)
   const v={x,y,w,h,player:p,visible:a=>a.x>x-125&&a.x<x+w+125&&a.y>y-90&&a.y<y+h+150}
   c.save()
   c.fillStyle='#060c16';c.fillRect(0,0,w,h)
@@ -134,20 +140,29 @@ export function render(c,s,shake=0){
     for(const [i,car] of s.cars.entries())queue(car.y-1,()=>vehicle(c,car,p.car===i))
     for(const d of s.dinos)if(v.visible(d))queue(d.type==='ptera'?Infinity:d.y,()=>drawDino(c,d,t))
     s.npcs.forEach((n,i)=>{
-      if(v.visible(n)&&n.state!=='shelter')queue(n.y,()=>human(c,n,t,i+1))
+      if(v.visible(n)&&!n.rescued)queue(n.y,()=>human(c,n,t,i+1))
     })
     for(const a of s.noises)if(a.kind==='lure'){
       c.strokeStyle='#ffda6c';c.beginPath();c.arc(a.x,a.y,20-a.ttl%1*16,0,Math.PI*2);c.stroke()
     }
   }else{
-    if(p.room==='school')crate(c,s.terminal.x,s.terminal.y,true)
+    if(p.room==='school'){
+      crate(c,s.terminal.x,s.terminal.y,true)
+      s.npcs.forEach((n,i)=>{
+        const occupant={x:286+28*(i%2),y:81+49*Math.floor(i/2)}
+        if(n.rescued)queue(occupant.y,()=>human(c,occupant,t,i+1))
+      })
+    }
     const l=s.loot.find(a=>a.room===p.room&&!a.taken)
     if(l)crate(c,l.x,l.y)
   }
   queue(p.y,()=>human(c,p,t))
   layers.sort((a,b)=>a.z-b.z).forEach(layer=>layer.draw(c))
   const night=p.room?.38:Math.max(0,Math.min(1,(-Math.cos((clock(s)-720)*Math.PI/720)+.15)*2))
+  c.save()
+  if(room){c.beginPath();c.rect(0,0,room.w,room.h);c.clip()}
   atmosphere(c,v,s,night)
+  c.restore()
   for(const a of s.anomalies)if(a.room===p.room&&v.visible(a))beacon(c,a,t)
   if(!p.room){
     for(const n of s.npcs)if(!n.rescued)marker(c,n.x,n.y-30,n.help?'#ff5947':'#7affde',t)

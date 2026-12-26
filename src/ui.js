@@ -1,4 +1,5 @@
 import {clock,items,objective,prompt,endings} from './game.js'
+import {names} from './dinos.js'
 import {map} from './map.js'
 import {buildings} from './world.js'
 export const $=id=>document.getElementById(id)
@@ -57,15 +58,24 @@ const guide=`<div class="instructions">
   ${pair('持ち物・地図','I・M ／ 右上のバッグ・地図')}
   ${pair('ライト・中断','F・Esc ／ 右上のライト・一時停止')}
   </div>
-  <p>黄色の矢印を追って三つの波形を集めよう。緑の印は生存者。話しかけて学校へ避難させよう。</p>
+  <p>黄色の矢印を追って三つの波形を集めよう。緑や赤の印は生存者。話しかけて学校へ避難させよう。</p>
   <p>走る音や車の音は恐竜を呼ぶ。屈んで近づき、茂みや室内に隠れよう。空き缶を投げて陽動し、角材で道を塞げる。</p>
   <p>街の寿命は一日（実時間12分）。中断メニューでセーブや時間の巻き戻しができる。調査記録と連絡先は周回を越えて残る。</p>`
 
+const observations={
+  rex:'近づくと地面が揺れる。大きく顎を開く瞬間に走って間合いを外す。',
+  raptor:'仲間と挟み撃ちにする。逃げ道を確保してから空き缶で群れを誘導しよう。',
+  trike:'普段は温厚。すぐそばで走ったり、車の音を立てたりすると突進する。',
+  brachio:'長い首が目印の草食恐竜。車の音に驚いて遠ざかる。',
+  ptera:'翼竜は壁を越えて追ってくる。建物の中へ逃げ込もう。',
+  compy:'小さな体で集団行動する。大型の捕食者から逃げる習性がある。'
+}
 export function panel(page,s,settings){
   const on=a=>a?'オン':'オフ'
   switch(page){
     case 'help':return ['遊び方', guide]
     case 'settings':return ['設定',button('sound','効果音　'+on(settings.sound))+button('crt','CRT フィルター　'+on(settings.crt))+button('shake','画面の揺れ　'+on(settings.shake))+(document.fullscreenEnabled?button('full','全画面の切り替え'):'')]
+    case 'discard':return ['保存できません','<p>今回の進行状況を保存せずにタイトルへ戻りますか？</p>'+button('back','やめる')+button('discard','保存せずに戻る')]
     case 'overwrite':return ['最初から始めますか？','<p>セーブは一つです。新しい街を始めると、前の記録を上書きします。</p>'+button('start','始める')+button('back','やめる')]
     case 'pause':return ['一時停止',button('back','ゲームに戻る')+button('records','調査記録')+button('save','セーブ')+button('rewind','時間を巻き戻す')+button('help','遊び方')+button('settings','設定')+button('return','セーブしてタイトルへ')]
     case 'map':return ['三枝市　市街図',map(s)+'<p class="objective">'+escapeText(objective(s))+'</p>']
@@ -79,6 +89,8 @@ export function panel(page,s,settings){
       const ends=Object.entries(endings).map(([key,value])=>s.memory.endings.includes(key)?value.title:'？？？')
       return ['調査記録',`<div class="summary">第${s.memory.loop}周　波形 ${s.anomalies.filter(a=>a.scanned).length}/3　避難 ${s.npcs.filter(n=>n.rescued).length}/4</div>`+
         (notes.length?notes.map(n=>'<p>'+escapeText(n)+'</p>').join(''):'<p>まだ記録はない。公園の光を調べよう。</p>')+
+        '<h3>生き物の記録　'+Object.keys(s.memory.sightings).length+' / 6</h3>'+
+        Object.entries(names).filter(([k])=>s.memory.sightings[k]).map(([k,name])=>'<p><strong>'+name+'</strong><br>'+observations[k]+'</p>').join('')+
         '<h3>結末　'+s.memory.endings.length+' / 5</h3>'+ends.join('<br>')]
     }
     case 'dialog':return [s.dialog.title,'<p>'+escapeText(s.dialog.text)+'</p>'+s.dialog.choices.map(a=>button(a.action,a.label)).join('')]

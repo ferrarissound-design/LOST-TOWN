@@ -108,3 +108,48 @@ test.describe('touch',()=>{
     await expect(page.locator('#scene')).toBeVisible()
   })
 })
+
+test('accelerated full day, drawing a travelling camera every simulated second',async({page})=>{
+  test.setTimeout(90000)
+  const report=await page.evaluate(async()=>{
+    const {createGame,step,act}=await import('./src/game.js')
+    const {render}=await import('./src/render.js')
+    const {buildings}=await import('./src/world.js')
+    const {write,read}=await import('./src/storage.js')
+    const canvas=document.createElement('canvas')
+    canvas.width=480
+    canvas.height=270
+    const c=canvas.getContext('2d')
+    let s=createGame()
+    act(s,'interact')
+    const idle={x:0,y:0}
+    const start=performance.now()
+    for(let second=0;second<721&&!s.ending;second++){
+      if(second===330)act(s,'use:food')
+      for(let j=0;j<60;j++)step(s,idle,1/60)
+      const point=buildings[second%buildings.length]
+      render(c,{...s,player:{...s.player,x:point.x,y:point.y,room:null}})
+      if(second%30===0){
+        c.getImageData(0,0,1,1)
+        write(s)
+        s=read()
+      }
+    }
+    return {milliseconds:Math.round(performance.now()-start),ending:s.ending?.id,seconds:s.time,bytes:new Blob([JSON.stringify(s)]).size}
+  })
+  console.log('Full-day simulation',report)
+  expect(report.seconds).toBeGreaterThanOrEqual(720)
+  expect(report.ending).toBe('failure')
+  expect(report.bytes).toBeLessThan(100000)
+})
+
+test('blocked storage leaves play and return-to-title available',async({page})=>{
+  await page.evaluate(()=>{Storage.prototype.setItem=()=>{throw new Error('disabled')}})
+  await click(page,'new')
+  await click(page,'begin')
+  await expect(page.locator('#toast')).toContainText('保存できません')
+  await click(page,'pause')
+  await click(page,'return')
+  await click(page,'discard')
+  await expect(page.locator('#title')).toBeVisible()
+})
