@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+  <meta name="theme-color" content="#030913">
+  <title>LOST TOWN ｜ ロストタウン</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <canvas id="scene" hidden></canvas>
+  <section id="title">
+    <canvas id="weather"></canvas>
+    <main>
+      <h1 aria-label="LOST TOWN"><canvas id="logo"></canvas></h1>
+      <div class="subtitle">ロストタウン</div>
+      <nav id="menu" aria-label="タイトルメニュー">
+        <button data-action="new">はじめから</button>
+        <button data-action="load">続きから</button>
+        <button data-action="help">遊び方</button>
+        <button data-action="settings">設定</button>
+      </nav>
+    </main>
+    <footer><span><kbd>↑</kbd> <kbd>↓</kbd> 選択　 <kbd>Enter</kbd> 決定</span><small>VER. 1.0</small></footer>
+  </section>
+  <div id="hud" hidden>
+    <div id="stats">
+      <div id="meters"></div>
+      <div id="status"></div>
+    </div>
+    <div id="guide"><span id="clock"></span><span id="goal"></span></div>
+    <div id="tools"></div>
+    <div id="prompt"></div>
+    <div id="touch">
+      <div id="stick"><i></i></div>
+      <button data-action="interact">調べる</button>
+      <button id="dash">走る</button>
+      <button data-action="crouch">屈む</button>
+    </div>
+  </div>
+  <section id="story" hidden></section>
+  <aside id="quick"></aside>
+  <div id="shade" hidden><section id="panel" role="dialog" aria-modal="true"></section></div>
+  <div id="toast" hidden></div>
+  <div id="flash"></div>
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

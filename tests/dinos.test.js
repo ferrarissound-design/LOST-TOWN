@@ -1,0 +1,154 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { isDanger, spawnDinos, updateDinos } from '../src/dinos.js'
+import { blocked } from '../src/world.js'
+
+function scene(...types) {
+  const animals = spawnDinos()
+  const dinos = types.map((type, i) => {
+    const index = animals.findIndex((d) => d.type === type)
+    const [d] = animals.splice(index, 1)
+    return { ...d, id: i, x: 690 + i * 40, y: 719, tx: 790, ty: 719, think: 0, vx: 1 }
+  })
+  return {
+    dinos,
+    player: { x: 790, y: 719 },
+    noises: [],
+    barricades: [],
+    hits: [],
+    time: 0,
+  }
+}
+
+function run(s, sec) {
+  for (let i = 0; i < Math.round(sec * 60); i++) {
+    s.time += 1 / 60
+    updateDinos(s, 1 / 60, (n) => s.hits.push(n))
+  }
+}
+
+test('六種が出現し、初期座標に衝突はない', () => {
+  const dinos = spawnDinos()
+  assert.equal(new Set(dinos.map((d) => d.type)).size, 6)
+  for (const d of dinos) assert.equal(blocked(d.x, d.y), false, d.type)
+})
+
+test('建物で視界が遮られ、しゃがむと索敵範囲が狭まる', () => {
+  const s = scene('rex')
+  const d = s.dinos[0]
+  s.player.crouch = true
+  run(s, 0.1)
+  assert.equal(d.state, 'wander')
+  Object.assign(d, { x: 790, y: 559, vy: 1, vx: 0 })
+  Object.assign(s.player, { x: 790, y: 683, crouch: false })
+  run(s, 0.2)
+  assert.notEqual(d.state, 'chase')
+})
+
+test('発見から追跡、姿を隠すと捜索に移行する', () => {
+  const s = scene('raptor')
+  run(s, 0.2)
+  assert.equal(s.dinos[0].state, 'chase')
+  s.player.hidden = true
+  run(s, 0.2)
+  assert.equal(s.dinos[0].state, 'search')
+  run(s, 4)
+  assert.deepEqual(s.hits, [])
+  assert.equal(s.dinos[0].alert, 0)
+})
+
+test('車で目覚め、視界に入った後でも空き缶に誘導できる', () => {
+  const s = scene('rex')
+  const d = s.dinos[0]
+  d.state = 'rest'
+  s.player.x = 450
+  run(s, 0.2)
+  assert.equal(d.state, 'rest')
+  s.noises.push({ ...s.player, kind: 'car', r: 300, ttl: 1 })
+  run(s, 0.2)
+  assert.equal(d.state, 'investigate')
+  assert.equal(d.tx, 450)
+  s.player.x = 580
+  run(s, 0.2)
+  assert.equal(d.state, 'chase')
+  s.noises.push({ x: 840, y: 719, kind: 'lure', r: 240, ttl: 4 })
+  run(s, 0.3)
+  assert.equal(d.state, 'investigate')
+  assert.equal(d.tx, 840)
+})
+
+test('攻撃予備動作の後にだけダメージが入る。バリケードが身代わりになる', () => {
+  for (const guarded of [true, false]) {
+    const s = scene('rex')
+    s.player.x = 720
+    if (guarded) s.barricades.push({ ...s.player, hp: 3 })
+    run(s, 0.25)
+    assert.equal(s.dinos[0].state, 'attack')
+    assert.deepEqual(s.hits, [])
+    run(s, 0.5)
+    assert.deepEqual(s.hits, guarded ? [] : [46])
+    if (guarded) assert.equal(s.barricades[0].hp, 2)
+  }
+})
+
+test('草食種は中立。トリケラトプスだけが接近した走者に反撃する', () => {
+  for (const type of ['trike', 'brachio']) {
+    const s = scene(type)
+    s.player.x = 730
+    run(s, 0.5)
+    assert.equal(isDanger(s.dinos[0]), false)
+    s.player.running = true
+    run(s, 1)
+    assert.deepEqual(s.hits, type === 'trike' ? [32] : [])
+  }
+})
+
+test('群れの死角にいる個体も仲間の警戒に応じて捜索する', () => {
+  const s = scene('raptor', 'raptor')
+  s.dinos[1].vx = -1
+  run(s, 0.03)
+  assert.equal(s.dinos[0].state, 'chase')
+  assert.equal(s.dinos[1].state, 'search')
+  assert.ok(s.dinos[1].alert > 0)
+})
+
+test('画面外でも捕食・逃走が進み、再読込後も同じ挙動になる', () => {
+  const s = scene('rex', 'compy')
+  s.player.room = 'home'
+  // Cornered on the west side of the store.
+  Object.assign(s.dinos[0], { x: 642, y: 620 })
+  Object.assign(s.dinos[1], { x: 693, y: 620 })
+  run(s, 0.3)
+  assert.equal(s.dinos[0].state, 'chase')
+  assert.equal(s.dinos[1].state, 'flee')
+  run(s, 4)
+  assert.ok(s.dinos[1].gone > 0)
+  assert.equal(isDanger(s.dinos[1]), false)
+  const copy = JSON.parse(JSON.stringify(s))
+  run(s, 40)
+  run(copy, 40)
+  assert.deepEqual(copy, s)
+})
+
+test('散り散りになった群れは、警戒が解けると再び合流しようとする', () => {
+  const s = scene('compy', 'compy')
+  s.player.room = 'home'
+  const follower = s.dinos[1]
+  follower.x = 460
+  follower.memory = 0
+  run(s, 0.4)
+  assert.equal(follower.state, 'wander')
+  assert.ok(follower.tx > follower.x)
+})
+
+test('翼竜はバリケードを越えられるが、室内の住民は襲えない', () => {
+  const s = scene('ptera')
+  s.player.x = 708
+  s.barricades.push({ ...s.player, hp: 3 })
+  run(s, 0.5)
+  assert.deepEqual(s.hits, [11])
+  assert.equal(s.barricades[0].hp, 3)
+  s.player.room = 'home'
+  run(s, 5)
+  assert.deepEqual(s.hits, [11])
+})
