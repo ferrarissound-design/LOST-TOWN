@@ -18,6 +18,28 @@ const click = (page, action) =>
     .first()
     .click()
 
+test('tab and home screen icons decode at their advertised sizes', async ({ page }) => {
+  const manifest = await page.locator('link[rel="manifest"]').evaluate((link) => link.href)
+  const response = await page.request.get(manifest)
+  expect(response.ok()).toBe(true)
+  const { icons } = await response.json()
+  const links = await page.locator('link[rel="icon"], link[rel="apple-touch-icon"]').evaluateAll((nodes) =>
+    nodes.map((link) => ({ src: link.href, sizes: link.sizes.value, rel: link.rel })),
+  )
+  expect(links.map((link) => link.rel)).toEqual(expect.arrayContaining(['icon', 'apple-touch-icon']))
+  expect(icons.length).toBeGreaterThan(0)
+  for (const { src, sizes } of [...links, ...icons]) {
+    const url = new URL(src, response.url()).href
+    const actual = await page.evaluate(async (url) => {
+      const image = new Image()
+      image.src = url
+      await image.decode()
+      return `${image.naturalWidth}x${image.naturalHeight}`
+    }, url)
+    expect(actual, url).toBe(sizes)
+  }
+})
+
 test('keyboard, building, inventory, map, settings and save/load', async ({ page }) => {
   const key = (k) => page.keyboard.press(k)
   await expect(page.getByText('続きから')).toBeDisabled()
