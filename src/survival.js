@@ -67,13 +67,16 @@ export function toggleCar(s, car) {
   if (p.driving) {
     p.car = -1
     p.driving = false
-    p.invulnerable = 1
+    // A quick re-entry cannot refresh protection or shorten a recent hit's grace period.
+    if (s.time - p.boardedAt >= 2) p.invulnerable = Math.max(p.invulnerable, 1)
+    delete p.boardedAt
     toast(s, '車を降りた')
   } else {
     if (car.fuel <= 0) return toast(s, '燃料切れ。車のそばで燃料缶を使おう')
     p.x = car.x
     p.y = car.y
     p.car = s.cars.indexOf(car)
+    p.boardedAt = s.time
     p.driving = true
     p.crouch = false
     p.facing = car.facing
@@ -248,7 +251,7 @@ export function useItem(s, id) {
       p.armor = 3
       break
     case 'fuel': {
-      const car = s.cars.find((c) => !p.room && distance(p, c) <= 42)
+      const car = p.driving ? s.cars[p.car] : nearestCar(s)
       if (!car) return toast(s, '車の近くで使おう')
       if (car.fuel >= 100) return toast(s, '満タンだ')
       car.fuel = 100
@@ -284,6 +287,21 @@ export function useItem(s, id) {
   toast(s, items[id].name + ' を使った')
 }
 
+// Keep the car shown by the interaction prompt and the one fuelled on foot in sync.
+function nearestCar(s, extra = 0) {
+  if (s.player.room) return
+  let closest
+  let best = 42 + extra
+  for (const car of s.cars) {
+    const d = distance(s.player, car)
+    if (d <= best && (!closest || d < best)) {
+      closest = car
+      best = d
+    }
+  }
+  return closest
+}
+
 export function nearby(s, extra = 0) {
   const p = s.player
   if (p.driving) return { label: '車を降りる', kind: 'car', point: s.cars[p.car] }
@@ -308,7 +326,8 @@ export function nearby(s, extra = 0) {
     for (const n of s.npcs) if (!n.rescued) offer(n, 'talk', n.name + 'と話す', 42)
     for (const b of buildings) offer(b, 'enter', b.name + 'に入る', 38)
     for (const b of bushes) offer(b, 'hide', '茂みに隠れる', 28)
-    for (const c of s.cars) offer(c, 'car', '車に乗る', 42)
+    const car = nearestCar(s, extra)
+    if (car) offer(car, 'car', '車に乗る', 42)
   }
   for (const a of s.anomalies) {
     if (a.room === p.room) offer(a, 'scan', a.id === 'lab' ? '時空受信機を調べる' : '時空異常を調べる', 42)

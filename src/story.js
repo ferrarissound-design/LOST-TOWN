@@ -84,6 +84,7 @@ function dialog(s, title, text, choices) {
 }
 
 const savedCount = (s) => s.npcs.filter((n) => n.rescued).length
+const canReturn = (s) => !!(s.memory.records.park || s.memory.records.forest)
 const complete = (s) => s.anomalies.every((a) => a.scanned)
 // A signal can only reach the transfer if it was prepared before the loop.
 export function prepared(records) {
@@ -98,12 +99,11 @@ export function scan(s, point) {
   let text = first ? recordings[point.id] : '記録済みの波形を再生した。'
   const choices = []
   if (point.id === 'lab') {
-    const canReturn = s.memory.records.park || s.memory.records.forest
-    if (canReturn) choices.push({ label: '自分だけ帰還する', action: 'end:solo' })
+    if (canReturn(s)) choices.push({ label: '自分だけ帰還する', action: 'end:solo' })
     else text += '　公園か東の森の波形があれば、一人を戻せる。'
     if (complete(s) && savedCount(s) >= 2) {
       choices.push({ label: '避難者と帰還する', action: 'end:rescue' })
-    } else if (canReturn) {
+    } else if (canReturn(s)) {
       text += '　全波形と避難者二人以上で、学校も帰還圏内に入る。'
     }
   }
@@ -154,6 +154,11 @@ export function broadcast(s) {
 
 // Keep guidance tied to the world point so the HUD, map, and objective agree.
 function guidance(s) {
+  if (remaining(s) <= 60) {
+    if (s.signalReady) return [terminal, '学校で転移を阻止']
+    if (canReturn(s)) return [s.anomalies[2], '研究施設で帰還']
+    if (savedCount(s)) return [terminal, '学校で残留を選べる']
+  }
   if (s.memory.pendingCall?.loop < s.memory.loop)
     return [{ ...phones.home, room: 'home' }, '自宅の新しい留守電を聞く']
   const next = s.anomalies.find((a) => !a.scanned)
@@ -165,7 +170,8 @@ function guidance(s) {
 }
 
 export function objective(s) {
-  if (remaining(s) <= 60) return '崩壊まで ' + remaining(s) + '秒　帰還を急げ'
+  const left = remaining(s)
+  if (left <= 60) return '崩壊まで ' + left + '秒　' + guidance(s)[1]
   if (s.player.hidden) return '身を隠している'
   return guidance(s)[1]
 }

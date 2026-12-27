@@ -1,5 +1,5 @@
 import { ground, scenery } from './scenery.js'
-import { announcement } from './tape.js'
+import { announcement, homeNote } from './tape.js'
 import { rooms, ruins, phones, fixtures } from './world.js'
 import { drawDino } from './beasts.js'
 import { clock, target } from './game.js'
@@ -74,7 +74,7 @@ function deskPhone(c, s, phone) {
   const lab = s.player.room === 'lab'
   const ringing = lab
     ? records.lab && records.park && !pendingCall
-    : !records.home || pendingCall?.loop < s.memory.loop
+    : records.home !== homeNote || pendingCall?.loop < s.memory.loop
   const lit = ringing && (s.time % 1.65 < 0.31 || (s.time % 1.65 > 0.42 && s.time % 1.65 < 0.72))
   telephone(c, phone, lab, lit)
   if (lit) {

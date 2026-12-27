@@ -3,6 +3,7 @@ import { rescue } from './residents.js'
 import { park } from './world.js'
 
 export const warning = '「今は学校へ行くな。私の声がしても、絶対に返事をするな」'
+export const homeNote = '自宅の留守番電話　' + warning + '　録音日は明日。ラベルには「研究棟　内線017」。'
 const messages = {
   warning,
   clerk: '「直人、聞こえたら店の裏から逃げて。レジの横にある、あのポケベルを持って」',
@@ -46,7 +47,9 @@ export function telephone(s) {
     )
   }
 
-  r.home ??= '自宅の留守番電話　' + warning + '　録音日は明日。ラベルには「研究棟　内線017」。'
+  // The pre-1.1 answering machine contained a different message.
+  if (r.home && r.home !== homeNote) r.previousHome = r.home
+  r.home = homeNote
   const call = m.pendingCall
   if (call && call.loop < m.loop) {
     const text = messages[call.id]

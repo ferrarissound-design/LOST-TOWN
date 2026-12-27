@@ -87,7 +87,8 @@ function interact(s) {
     case 'loot':
       point.taken = true
       grant(s, point.contents)
-      if (point.id === 'home' && !s.memory.records.home) return telephone(s)
+      // Saved calls are only played by interacting with the phone itself.
+      if (point.id === 'home' && !s.memory.records.home && !s.memory.pendingCall) return telephone(s)
       return readNote(s, point.id)
     case 'hide':
       s.player.hidden = !s.player.hidden

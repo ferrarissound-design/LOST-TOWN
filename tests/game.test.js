@@ -392,3 +392,62 @@ test('the notebook remembers nearby animals across a rewind', () => {
   choose(s, 'confirm')
   assert.equal(s.memory.sightings.rex, true)
 })
+
+test('近くに車が複数あるときは乗車中の車、徒歩では最寄りの車に給油する', () => {
+  const s = quietTown()
+  const [left, right] = s.cars
+  left.x = right.x - 35
+  left.y = right.y
+  s.inventory.fuel = 3
+  place(s, right)
+  interact(s)
+  assert.equal(s.player.car, 1)
+  act(s, 'use:fuel')
+  assert.deepEqual(
+    s.cars.map((c) => c.fuel),
+    [42, 100],
+  )
+  act(s, 'use:fuel')
+  assert.equal(s.inventory.fuel, 2)
+  assert.match(s.toast.text, /満タン/)
+  interact(s)
+  right.fuel = 5
+  s.player.x -= 7
+  act(s, 'use:fuel')
+  assert.deepEqual(
+    s.cars.map((c) => c.fuel),
+    [42, 100],
+  )
+  place(s, left)
+  act(s, 'use:fuel')
+  assert.equal(left.fuel, 100)
+  assert.equal(s.inventory.fuel, 0)
+})
+
+test('短時間の乗降を繰り返しても無敵時間を更新しない。通常の降車では保護を付ける', () => {
+  const s = createGame()
+  // Use the second loop so protection near home doesn't affect the result.
+  act(s, 'rewind')
+  choose(s, 'confirm')
+  place(s, s.cars[0])
+  s.dinos = []
+  tick(s, 5)
+  for (let i = 0; i < 10; i++) {
+    interact(s)
+    tick(s, 0.4)
+    interact(s)
+    tick(s, 0.4)
+  }
+  assert.equal(s.player.invulnerable, 0)
+  damage(s, 18)
+  assert.equal(s.player.hp, 82)
+  interact(s)
+  interact(s)
+  assert.equal(s.player.invulnerable, 1.8)
+  interact(s)
+  tick(s, 2.2)
+  interact(s)
+  assert.equal(s.player.invulnerable, 1)
+  tick(s, 1.1)
+  assert.equal(s.player.invulnerable, 0)
+})

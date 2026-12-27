@@ -131,6 +131,14 @@ export function panel(page, s, settings) {
           button('shake', '画面の揺れ　' + on(settings.shake)) +
           (document.fullscreenEnabled ? button('full', '全画面の切り替え') : ''),
       ]
+    case 'conflict':
+      return [
+        'セーブが更新されました',
+        '<p>別のタブの進行を保護するため、このタブでは保存できません。読み込みやタイトルへの移動で、このタブの未保存の進行は失われます。</p>' +
+          button('back', '戻る') +
+          button('load', '最新のセーブを読み込む') +
+          button('discard', '保存せずにタイトルへ'),
+      ]
     case 'discard':
       return [
         '保存できません',
@@ -148,7 +156,8 @@ export function panel(page, s, settings) {
     case 'pause':
       return [
         '一時停止　残り ' + minutes(remaining(s)),
-        button('back', 'ゲームに戻る') +
+        '<p id="saveConflict" class="objective" hidden>別のタブでセーブが更新されました。このタブでは保存を停止しています。</p>' +
+          button('back', 'ゲームに戻る') +
           button('records', '調査記録') +
           button('save', 'セーブ') +
           button('rewind', '時間を巻き戻す') +
