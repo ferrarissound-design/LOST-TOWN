@@ -31,6 +31,7 @@ let stickOwner = null,
   dashOwner = null
 let x = 0,
   y = 0
+const tapDuration = 0.065
 let motion = null,
   tap = null
 function updateMotion(released = false) {
@@ -43,7 +44,7 @@ function updateMotion(released = false) {
   } else {
     // A fast press can begin and end entirely between animation frames.
     // Complete only the missing part of a 65 ms step, on one frame.
-    if (released && motion && motion.elapsed < 0.065) tap = motion
+    if (released && motion && motion.elapsed < tapDuration) tap = motion
     motion = null
   }
 }
@@ -57,9 +58,17 @@ export function input(elapsed = 1 / 60) {
   if (tap && elapsed > 0) {
     const { x, y, elapsed: seen } = tap
     tap = null
-    return { x, y, dash, tapScale: (0.065 - seen) / elapsed }
+    return { x, y, dash, tapScale: (tapDuration - seen) / elapsed }
   }
   return { x: 0, y: 0, dash }
+}
+
+// A released tap may still be queued for the next tick, or a held direction
+// may not have reached the simulation yet. Neither should turn into an exit.
+export function doorInput(player) {
+  tap = null
+  if (motion) motion.elapsed = Math.max(motion.elapsed, tapDuration)
+  player.waitForRelease = !!(player.room && motion)
 }
 
 export function reset() {
@@ -139,11 +148,16 @@ export function listen(playing, run, buttons) {
     lastTouch = null
   })
   document.addEventListener('pointerup', (e) => {
-    const b = e.target.closest?.('#touch button[data-action]')
-    if (e.pointerType === 'touch' && b && !b.disabled && playing()) {
-      lastTouch = { id: e.pointerId, time: e.timeStamp }
-      run(b.dataset.action)
-    }
+    if (e.pointerType !== 'touch') return
+    const inGame = playing()
+    // Keep ordinary panel taps native. With a finger still on the stick, the
+    // other thumb must also be able to choose an item or close the panel.
+    if (!inGame && e.isPrimary !== false) return
+    const b = e.target.closest?.(inGame ? '#hud button[data-action]' : '#panel button[data-action]')
+    if (!b || b.disabled) return
+    if (!inGame && !b.contains(document.elementFromPoint(e.clientX, e.clientY))) return
+    lastTouch = { id: e.pointerId, time: e.timeStamp }
+    run(b.dataset.action)
   })
   document.addEventListener('click', (e) => {
     // A compatibility click may target a dialog that just appeared under the
@@ -174,6 +188,8 @@ export function listen(playing, run, buttons) {
     if (e.metaKey || e.ctrlKey || e.altKey) return
     const k = keyName(e)
     if (k !== 'escape' && e.target.matches('input, textarea, select, [contenteditable]')) return
+    // On read-only panels the focused dialog handles native keyboard scrolling.
+    if (!playing() && (k === 'arrowup' || k === 'arrowdown') && !buttons().length) return
     if (!shortcuts[k] && !directions.includes(k) && k !== 'shift') return
     if (
       e.target.matches('button:focus-visible') &&

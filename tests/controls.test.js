@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { act, createGame } from '../src/game.js'
-import { input, listen, reset } from '../src/input.js'
+import { doorInput, input, listen, reset } from '../src/input.js'
 import { building, changeRoom, distance, interactionHint, nearby, travel } from '../src/survival.js'
 import { blocked, phones, rooms } from '../src/world.js'
 
@@ -167,4 +167,32 @@ test('a secondary touch activates E once even with a compatibility click', (t) =
   fire('pointerup', { pointerId: 1, clientX: 50, clientY: 60 })
   assert.ok(input().y > 0)
   assert.deepEqual(input(), { ...idle, dash: false })
+})
+
+test('downward movement that starts just before entry cannot trigger the exit', (t) => {
+  const { fire, stick } = controls(t)
+  const key = { code: 'KeyS', key: 's' }
+  for (const device of ['keyboard', 'stick']) {
+    const press = () =>
+      device === 'keyboard'
+        ? fire('keydown', key)
+        : stick.onpointerdown({ button: 0, pointerId: 1, clientX: 50, clientY: 85 })
+    const release = () => (device === 'keyboard' ? fire('keyup', key) : fire('pointerup', { pointerId: 1 }))
+    for (const held of [true, false]) {
+      const s = createGame()
+      press()
+      if (!held) release()
+      act(s, 'interact')
+      doorInput(s.player)
+      // Simulate entering before the first movement tick, then releasing.
+      for (let i = 0; i < 8; i++) travel(s, input(), 1 / 60)
+      if (held) release()
+      travel(s, input(), 1 / 60)
+      assert.equal(s.player.room, 'home')
+      press()
+      release()
+      travel(s, input(), 1 / 60)
+      assert.equal(s.player.room, null)
+    }
+  }
 })

@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'
 import { act, clock, createGame, objective, step, target, terminal } from '../src/game.js'
 import { fixedClock, remaining, SHORT, STANDARD } from '../src/loop.js'
 import { read, write } from '../src/storage.js'
-import { park, phones, start } from '../src/world.js'
+import { building } from '../src/survival.js'
+import { park, phones, rooms, start } from '../src/world.js'
 import { announcement, warning } from '../src/tape.js'
 
 const idle = { x: 0, y: 0 }
@@ -199,4 +200,100 @@ test('30、60、120 Hz で移動と恐竜・住民の行動が一致する', () 
   const standard = simulate(60)
   assert.ok(Math.abs(standard.time - 4) < 1e-8)
   for (const rate of [30, 120]) assert.deepEqual(simulate(rate), standard)
+})
+
+test('室内で保留した環の無線は、送信時点の居場所を伝える', () => {
+  const s = createGame()
+  s.dinos = []
+  act(s, 'interact')
+  for (let i = 0; i < 360 * 60; i++) step(s, idle, 1 / 60)
+  const tech = s.npcs.find((n) => n.id === 'tech')
+  assert.equal(tech.called, false)
+  assert.equal(tech.state, 'shelter')
+  act(s, 'interact')
+  for (let i = 0; i < 25 * 60 && !tech.called; i++) step(s, idle, 1 / 60)
+  assert.equal(tech.called, true)
+  assert.match(s.toast.text, /環.*学校/)
+  assert.doesNotMatch(s.toast.text, /研究棟/)
+})
+
+test('残り60秒は帰還可能な研究施設へ。地図、室内の矢印、実際の選択肢が一致する', () => {
+  for (const wave of ['park', 'forest']) {
+    const s = createGame({ loop: 1, records: { [wave]: '波形' } })
+    s.time = s.duration - 61
+    assert.equal(target(s).id, wave === 'park' ? 'forest' : 'park')
+    s.time++
+    assert.match(objective(s), /60秒.*研究施設.*帰還/)
+    assert.equal(target(s), building('lab'))
+    Object.assign(s.player, home)
+    assert.equal(target(s), rooms.home.exit)
+    Object.assign(s.player, lab)
+    const receiver = s.anomalies.find((a) => a.id === 'lab')
+    assert.equal(target(s), receiver)
+    inspect(s, receiver)
+    choose(s, 'end:solo')
+    assert.equal(s.ending.id, 'solo')
+  }
+})
+
+test('残り1分で実行できない帰還を促さず、学校の結末も案内する', () => {
+  const s = createGame()
+  s.time = s.duration - 42
+  assert.match(objective(s), /42秒.*公園/)
+  assert.doesNotMatch(objective(s), /帰還/)
+  assert.equal(target(s).id, 'park')
+  s.npcs[0].rescued = true
+  assert.match(objective(s), /42秒.*学校.*残留/)
+  assert.equal(target(s), building('school'))
+  const ready = createGame({
+    loop: 1,
+    records: { park: 'p', forest: 'f', lab: 'l', tech: 't' },
+    pendingCall: { id: 'warning', loop: 1 },
+  })
+  ready.time = ready.duration - 58
+  assert.match(objective(ready), /58秒.*学校.*阻止/)
+  assert.equal(target(ready), building('school'))
+})
+
+test('自宅の物資を先に拾っても机の新着伝言は消費されない', () => {
+  for (const id of ['warning', 'clerk']) {
+    const pendingCall = { id, loop: 1 }
+    const s = createGame({ loop: 1, records: { park: 'p', lab: 'l', clerk: 'c' }, pendingCall })
+    const clerk = s.npcs.find((n) => n.id === 'clerk')
+    const before = s.inventory.food
+    Object.assign(s.player, { room: 'home', ...rooms.home.loot })
+    act(s, 'interact')
+    assert.ok(s.inventory.food > before)
+    assert.equal(s.dialog, null)
+    assert.deepEqual(s.memory.pendingCall, pendingCall)
+    assert.equal(clerk.rescued, false)
+    assert.ok(!s.memory.records.feedback)
+    assert.match(objective(s), /留守電/)
+    inspect(s, home)
+    assert.match(s.dialog.title, /新着/)
+    assert.equal(s.memory.pendingCall, null)
+    assert.equal(clerk.rescued, id === 'clerk')
+    assert.equal(!!s.memory.records.feedback, id === 'warning')
+  }
+})
+
+test('旧版の留守電を残して内線017を一度だけ手記に加える', (t) => {
+  storage(t)
+  const old = createGame()
+  delete old.duration
+  const original =
+    '留守番電話　再生 01　「起きてる？　公園のスピーカー、また鳴ってる。今度はね、あんたの声で、早く逃げろって……」録音日時は明日の夜だ。'
+  old.memory.records.home = original
+  write(old)
+  const s = read()
+  for (let i = 0; i < 2; i++) {
+    inspect(s, home)
+    assert.match(s.dialog.text, /内線017/)
+    choose(s)
+    rewind(s)
+  }
+  write(s)
+  const notes = Object.values(read().memory.records)
+  assert.ok(notes.includes(original))
+  assert.equal(notes.filter((note) => note.includes('内線017') && note.includes(warning)).length, 1)
 })

@@ -4,11 +4,11 @@ import { render } from './render.js'
 import { createGame, act, step } from './game.js'
 import { distance } from './survival.js'
 import { announcement } from './tape.js'
-import { read, write } from './storage.js'
+import { openSave, read, saveKey, write } from './storage.js'
 import { nearestRex, strideTime } from './omens.js'
 import { STANDARD, SHORT, fixedClock } from './loop.js'
 import { unlock, ambience, sound, silenceTape } from './sound.js'
-import { listen, reset, input } from './input.js'
+import { listen, reset, input, doorInput } from './input.js'
 import { $, initHUD, quick, hud, showPanel, showStory, showSave } from './ui.js'
 
 const settings = {
@@ -21,7 +21,8 @@ const settings = {
   ...read('settings'),
 }
 const ctx = $('scene').getContext('2d', { alpha: false })
-let closing,
+let session,
+  closing,
   state = null,
   page = '',
   mode = 'title',
@@ -74,7 +75,11 @@ function panel(id = '') {
   for (const key of ['title', 'hud', 'quick', 'story']) $(key).inert = !!page
   reset()
   showPanel(id, state, settings)
-  select(buttons()[0])
+  if (id === 'conflict') expires = 0
+  if (id === 'pause' || id === 'conflict') refreshSave()
+  const first = buttons()[0]
+  select(first)
+  if (id && !first) $('panel').focus({ preventScroll: true })
 }
 function screen(id) {
   mode = id
@@ -84,6 +89,7 @@ function screen(id) {
   $('story').hidden = true
   if (id === 'title') {
     state = null
+    session = null
     showSave(read())
   } else if (id === 'play') {
     render(ctx, state)
@@ -105,10 +111,15 @@ function notify(text) {
   expires = performance.now() + 2300
 }
 function save(show = false) {
-  const ok = write(state)
-  if (!ok || show) notify(ok ? 'セーブしました' : '保存できません。ブラウザの空き容量と設定をご確認ください')
+  const result = session.save(state)
   auto = state.time + 30
-  return ok
+  if (result === 'conflict') {
+    if (show) panel('conflict')
+    else notify('別のタブでセーブが更新されたため、保存を停止しました')
+  } else if (result === 'error') {
+    notify('保存できません。ブラウザの空き容量と設定をご確認ください')
+  } else if (show) notify('セーブしました')
+  return result
 }
 function flash(color = '#8fffee') {
   if (!settings.shake) return
@@ -162,7 +173,7 @@ function run(action) {
       act(state, 'close')
       save()
     }
-    return panel(mode === 'play' && ['settings', 'help', 'records'].includes(page) ? 'pause' : '')
+    return panel(mode === 'play' && ['settings', 'help', 'records', 'conflict'].includes(page) ? 'pause' : '')
   }
   if (page === 'dialog' && !state.dialog.choices.some((a) => a.action === action)) return
   if (['settings', 'help', 'records', 'pause', 'bag', 'map'].includes(action)) {
@@ -174,7 +185,8 @@ function run(action) {
   }
   switch (action) {
     case 'new':
-      if (read()) return panel('overwrite')
+      session = openSave()
+      if (session.data) return panel('overwrite')
       return run('start')
     case 'start':
       state = createGame(null, settings.duration)
@@ -184,25 +196,34 @@ function run(action) {
       return
     case 'begin':
       silenceTape()
+      if (session.stale) {
+        screen('title')
+        return notify('セーブが更新されました。もう一度選んでください')
+      }
       sound('rewind')
       flash()
       screen('play')
       save()
       return
-    case 'load':
-      state = read()
-      if (!state) return notify('セーブを読み込めません')
+    case 'load': {
+      const latest = openSave()
+      if (!latest.data) return notify('セーブを読み込めません')
+      session = latest
+      state = latest.data
       auto = state.time + 30
       screen(state.ending ? 'end' : 'play')
       if (state.dialog) panel('dialog')
       return
+    }
     case 'save':
       save(true)
       return
-    case 'return':
-      if (save()) screen('title')
-      else panel('discard')
+    case 'return': {
+      const result = save()
+      if (result === 'ok') screen('title')
+      else panel(result === 'conflict' ? 'conflict' : 'discard')
       return
+    }
     case 'discard':
       screen('title')
       return
@@ -210,7 +231,9 @@ function run(action) {
   if (!state) return
   if (page) panel()
   const loop = state.memory.loop
+  const room = state.player.room
   act(state, action, settings.duration)
+  if (room !== state.player.room) doorInput(state.player)
   if (loop !== state.memory.loop) screen('play')
   drain()
   save()
@@ -309,7 +332,21 @@ addEventListener('blur', () => {
     panel('pause')
   }
 })
+function refreshSave() {
+  if (mode === 'title') showSave(read())
+  else if (mode === 'play') {
+    if (page === 'pause') $('saveConflict').hidden = !session.stale
+    else if (page === 'conflict') {
+      const load = $('panel').querySelector('[data-action="load"]')
+      load.hidden = load.disabled = !read()
+    } else if (playing() && session.stale) panel('conflict')
+  }
+}
+addEventListener('storage', (event) => {
+  if (event.key === saveKey || event.key === null) refreshSave()
+})
+addEventListener('pageshow', refreshSave)
 addEventListener('pagehide', () => {
-  if (state && mode === 'play') save()
+  if (mode === 'play') save()
 })
 requestAnimationFrame(frame)

@@ -30,7 +30,7 @@ const residents = [
     job: '音響技師',
     base: 'lab',
     line: '「この声、明日の私だ。放送が始まる前に、学校で逆相の信号を送りたい。三つの波形、覚えられる？」',
-    message: '研究棟の外にいます。受信機を止めなきゃ。',
+    message: '受信機を止めなきゃ。',
     note: '環の逆相符号は 2217。三地点の波形を記録し、巻き戻した先で学校の放送設備を使う。',
     gift: { battery: 2 },
     cache: 'lure',
@@ -82,6 +82,7 @@ const residents = [
     ],
   },
 ]
+const landmarks = ['school', 'lab', 'store', 'police', 'hospital', 'gas'].map(building)
 const byId = (id) => residents.find((c) => c.id === id)
 
 export function spawnResidents() {
@@ -155,7 +156,9 @@ export function updateResidents(s, dt) {
     if (n.help && !n.called && !s.toast && !s.player.room) {
       n.called = true
       sound(s, 'radio')
-      toast(s, n.name + '「' + person.message + '」')
+      // A call queued indoors may arrive long after the resident left their post.
+      const site = landmarks.find((b) => distance(b, n) < 110)
+      toast(s, n.name + '「' + person.message + '」' + (site ? '　' + site.name + '付近' : ''))
     }
     if (n.fear > 0) {
       n.state = 'flee'

@@ -1,7 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { isDanger, spawnDinos, updateDinos } from '../src/dinos.js'
-import { blocked, park } from '../src/world.js'
+import { act, createGame, step } from '../src/game.js'
+import { pathTo } from '../src/routes.js'
+import { building, distance } from '../src/survival.js'
+import { blocked, park, rooms } from '../src/world.js'
 import { strideTime } from '../src/omens.js'
 
 function scene(...types) {
@@ -294,4 +297,79 @@ test('翼竜は急降下した後その場で連撃せず、獲物を通り過�
   assert.deepEqual(s.hits, [11])
   assert.ok(s.dinos[0].x > s.player.x + 48)
   assert.equal(s.dinos[0].strike, 0)
+})
+
+test('学校から公園へ放送を切り替えると、校門前の群れはコンビニを迂回して公園に着く', () => {
+  const s = createGame({
+    loop: 1,
+    records: { lab: '研究施設', park: '公園' },
+    pendingCall: { id: 'warning', loop: 1 },
+  })
+  const walk = (point) => {
+    for (let n = 0; n < 1200 && distance(s.player, point) > 1.1; n++) {
+      step(s, { x: point.x - s.player.x, y: point.y - s.player.y }, 1 / 60)
+    }
+    assert.ok(distance(s.player, point) <= 1.1)
+  }
+  act(s, 'interact')
+  walk({ x: 134, y: 70 })
+  act(s, 'interact')
+  act(s, 'close')
+  walk(rooms.home.exit)
+  act(s, 'interact')
+  const school = building('school')
+  for (const p of pathTo(s.player, school.x, school.y).reverse()) walk(p)
+  act(s, 'interact')
+  walk(s.terminal)
+  for (const action of ['interact', 'speaker:listen', 'speaker:park']) act(s, action)
+  assert.ok(s.noises.some((n) => n.pa === 'park'))
+  const pack = s.dinos.filter((d) => d.type === 'raptor' && distance(d, school) < 150)
+  assert.equal(pack.length, 3)
+  // A rex also answers the PA, so the pack may flee again after reaching the park.
+  const arrived = new Set()
+  for (let i = 0; i < 18 * 60; i++) {
+    step(s, { x: 0, y: 0 }, 1 / 60)
+    for (const d of pack) {
+      assert.equal(blocked(d.x, d.y, null, 6), false)
+      if (distance(d, park) < 85) arrived.add(d.id)
+    }
+  }
+  assert.equal(arrived.size, pack.length)
+})
+
+test('公園に向かう地上の恐竜は体格に合う道を選び、再読み込み後も同じ位置に着く', () => {
+  for (const [type, radius, reach] of [
+    ['rex', 13, 41],
+    ['raptor', 6, 23],
+    ['trike', 11, 31],
+    ['compy', 3, 11],
+  ]) {
+    const s = scene(type)
+    s.player.room = 'school'
+    Object.assign(s.dinos[0], { x: 790, y: 540 })
+    s.noises.push({ ...park, kind: 'lure', pa: 'park', r: 480, ttl: 18 })
+    run(s, 1)
+    const copy = JSON.parse(JSON.stringify(s))
+    for (let i = 0; i < 17 * 60; i++) {
+      run(s, 1 / 60)
+      const [d] = s.dinos
+      assert.equal(blocked(d.x, d.y, null, radius), false, type)
+    }
+    run(copy, 17)
+    assert.deepEqual(copy, s)
+    assert.ok(distance(s.dinos[0], park) <= reach, type)
+  }
+})
+
+test('公園への迂回中に空き缶が投げられたら、新しい音源を優先する', () => {
+  const s = scene('raptor')
+  const [d] = s.dinos
+  s.player.hidden = true
+  Object.assign(d, { x: 790, y: 540 })
+  s.noises.push({ ...park, kind: 'lure', pa: 'park', r: 480, ttl: 18 })
+  run(s, 0.4)
+  const can = { x: 825, y: 540, kind: 'lure', r: 240, ttl: 5 }
+  s.noises.push(can)
+  run(s, 1.5)
+  assert.ok(distance(d, can) <= 23)
 })

@@ -1,6 +1,7 @@
 import { W, H, blocked } from './world.js'
 import { distance, move } from './survival.js'
 import { strideTime } from './omens.js'
+import { pathTo } from './routes.js'
 
 export const names = {
   rex: 'ティラノサウルス',
@@ -103,10 +104,10 @@ export function isDanger(d) {
   )
 }
 
-function clearPath(d, p, dist) {
+function clearPath(d, p, dist, radius = 1) {
   if (d.type === 'ptera') return true
   for (let i = 3; i < dist; i += 5) {
-    if (blocked(d.x + ((p.x - d.x) * i) / dist, d.y + ((p.y - d.y) * i) / dist, null, 1)) return false
+    if (blocked(d.x + ((p.x - d.x) * i) / dist, d.y + ((p.y - d.y) * i) / dist, null, radius)) return false
   }
   return true
 }
@@ -124,9 +125,12 @@ function plan(d, state, x, y, seconds, target = null) {
     d.brace = 0
     d.pursuit = 0
   }
+  const tx = clamp(x, 18, W - 18)
+  const ty = clamp(y, 18, H - 18)
+  if (d.path && (target !== 'lure' || d.tx !== tx || d.ty !== ty)) d.path = null
   d.state = state
-  d.tx = clamp(x, 18, W - 18)
-  d.ty = clamp(y, 18, H - 18)
+  d.tx = tx
+  d.ty = ty
   d.memory = seconds
   d.target = target
 }
@@ -154,6 +158,12 @@ function distract(d, lure) {
   d.anger = 0
   d.strike = 0
   plan(d, 'investigate', lure.x, lure.y, 1.4, 'lure')
+  // Repeated perception ticks for the same sound must preserve the detour.
+  // An empty path means the creature can approach the source directly.
+  if (!d.path && d.type !== 'ptera') {
+    const radius = traits[d.type].radius
+    d.path = clearPath(d, lure, distance(d, lure), radius) ? [] : pathTo(d, d.tx, d.ty, radius)
+  }
 }
 
 function wander(d, leader) {
@@ -305,8 +315,10 @@ function strike(s, d, hit) {
 function advance(s, d, dt) {
   if (d.state === 'rest' || d.state === 'watch') return
   const cfg = traits[d.type]
-  const dx = d.tx - d.x,
-    dy = d.ty - d.y,
+  while (d.path?.length && distance(d, d.path.at(-1)) < 0.2) d.path.pop()
+  const corner = d.path?.at(-1)
+  const dx = (corner?.x ?? d.tx) - d.x,
+    dy = (corner?.y ?? d.ty) - d.y,
     length = Math.hypot(dx, dy)
   const chasing = d.state === 'chase'
   if (chasing && d.target === 'player') {
@@ -329,9 +341,8 @@ function advance(s, d, dt) {
     return
   }
   // Stop with the snout over the can rather than walking past it.
-  const sniffDistance = d.target === 'lure' ? cfg.reach : 4
-  if (length < sniffDistance) {
-    if (d.target === 'lure') d.face = Math.sign(dx) || d.face
+  if (d.target === 'lure' ? Math.hypot(d.tx - d.x, d.ty - d.y) < cfg.reach : length < 4) {
+    if (d.target === 'lure') d.face = Math.sign(d.tx - d.x) || d.face
     if (d.state === 'search') {
       d.vx = Math.cos(s.time * 3)
       d.vy = Math.sin(s.time * 3)
